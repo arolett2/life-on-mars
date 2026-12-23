@@ -31,7 +31,7 @@ export function createOutside(ctx, S, ship, shell) {
   const esky = make(space.createEarthSky, { sunDir: V(1, 0.07, 0.1), altitude: 0, clouds: 0.3, cirrus: 0.10, cloudMode: 'live', region: true }), msky = make(space.createMarsSky, { sunDir: V(0.6, 0.42, -0.55), dust: 1 });
   const plasma = make(space.createPlasma, { width: 3.2, height: 1.5, depth: 1.4 }), v = veil(), rush = createCloudRush(); object3D.add(rush.mesh); plasma.object3D.position.set(0, 1.5, -2.95); object3D.add(plasma.object3D, v.mesh);
   att.add(stars.object3D, earth.object3D, mars.object3D, esky.object3D, msky.object3D);
-  const marsG = marsGround(ctx), earthG = earthGround(ctx), tower = launchTower(ctx); att.add(marsG.root, earthG.root, tower.root); tower.root.visible = false; marsG.root.visible = earthG.root.visible = false;
+  const earthG = earthGround(ctx), tower = launchTower(ctx); att.add(earthG.root, tower.root); tower.root.visible = false; earthG.root.visible = false;
   const seat = createSeatView(ctx, ship, esky, shell); // launch: the real spaceport behind the glass
   let mode = 'launch', day = 0, skyAlt = -1, drift = 0, fogAt = null, fogAlt = -9, fogL = null; const vis = () => ({ stars: stars.object3D, earth: earth.object3D, mars: mars.object3D, esky: esky.object3D, msky: msky.object3D });
   const show = (...n) => { for (const [k, o] of Object.entries(vis())) o.visible = n.includes(k); };
@@ -42,18 +42,17 @@ export function createOutside(ctx, S, ship, shell) {
     402: { p: 'earth', dir: V(1, 0.04, 0.05), ang: 17, sun: V(0.45, 0.45, 0.77), face: [25, 60] },
   };
   function scene(phase, d) {
-    seat.release(); esky.uniforms.uReg.value = phase === 'launch' ? 1 : 0; mode = phase; day = d; drift = 0; skyAlt = -1; marsG.root.visible = earthG.root.visible = tower.root.visible = false; v.u.uK.value = 0;
+    seat.release(); esky.uniforms.uReg.value = phase === 'launch' ? 1 : 0; mode = phase; day = d; drift = 0; skyAlt = -1; earthG.root.visible = tower.root.visible = false; v.u.uK.value = 0;
     if (phase === 'launch') { show('esky'); sunL.copy(SUN); esky.set({ sunDir: sunL, altitude: 0, ...LAUNCH_SKY }); if (seat.stage) { seat.take(); return; } tower.root.visible = true; try { tower.env(esky.envMap(ctx.engine)); } catch (err) { console.warn('tower light: ' + err.message); } }
     if (phase === 'reentry') { show('esky'); sunL.set(0.62, 0.36, -0.70).normalize(); esky.set({ sunDir: sunL, altitude: 0.02, ...HOME_SKY }); try { earthG.env(esky.envMap(ctx.engine)); } catch (err) { console.warn('earth light: ' + err.message); } esky.set({ altitude: 330 }); }
     if (phase === 'transit') { const D = DAYS[day] || DAYS[97]; show('stars', ...(D.p ? [D.p] : [])); sunL.copy(D.sun).normalize(); if (D.p) { const P = D.p === 'earth' ? earth : mars, dist = 400; P.object3D.position.copy(D.dir).normalize().multiplyScalar(dist); P.set({ radius: Math.sin(D.ang * Math.PI / 180) * dist, sunIntensity: 6, spin: 0.004 }); P.face?.(D.face[0], D.face[1], D.dir.clone().negate()); } }
-    if (phase === 'landing') { show('msky'); sunL.set(0.52, 0.45, -0.72).normalize(); msky.set({ sunDir: sunL }); envFor(0); msky.set({ altitude: 160 }); }
-    if (phase === 'home') { show('msky'); sunL.set(-0.6, 0.38, -0.7).normalize(); msky.set({ sunDir: sunL }); envFor(0); marsG.root.visible = true; marsG.site('pad'); }
+    if (phase === 'landing' || phase === 'home') { show('msky'); msky.set({ sunDir: sunL.set(-0.9, 0.29, 0.33).normalize(), altitude: 160 }); } // only until the real ground is there: landing/land.js
   }
-  const envFor = (alt) => { try { msky.set({ altitude: alt }); marsG.env(msky.envMap(ctx.engine)); } catch (err) { console.warn('mars light: ' + err.message); } };
   const q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
   return {
-    object3D, scene, seat, ready: Promise.all([stars.ready, earth.ready, mars.ready, esky.ready, msky.ready, plasma.ready]).catch(() => {}), site: (s) => marsG.site(s), ground: (on) => { marsG.root.visible = on; },
+    object3D, scene, seat, ready: Promise.all([stars.ready, earth.ready, mars.ready, esky.ready, msky.ready, plasma.ready]).catch(() => {}), land: null,
     update(dt, t, camera) {
+      if (this.land) { object3D.visible = !this.land.on; if (this.land.on) return this.land.light(res, t); }
       e.set(S.pitch, S.yaw, S.roll, 'YXZ');
       if (S.phase === 'transit') { drift += dt; e.set(Math.sin(drift * 0.045) * 0.10, Math.sin(drift * 0.06 + 0.4) * 0.16, drift * 0.0025); } // a slow roll, so sunlight walks along the walls
       q.setFromEuler(e).invert(); att.quaternion.copy(q); att.updateMatrixWorld(true); sunW.copy(sunL).applyQuaternion(q).normalize();
@@ -61,12 +60,11 @@ export function createOutside(ctx, S, ship, shell) {
       if (sky) { const a = Math.max(0, S.alt); if (Math.abs(a - skyAlt) > Math.max(0.01, a * 0.004)) { skyAlt = a; sky.set({ altitude: a }); } sky.update(dt, t, camera); res.color.copy(sky.sunColor || c.set(0xffffff)); res.intensity = Math.min(7, sky.sunIntensity ?? 5) * (S.plasma > 0 ? 1 - 0.85 * S.plasma : 1) * (1 - 0.8 * S.dust); if (mode === 'launch' && a < 0.5) res.intensity *= 0.9; }
       else { stars.update(dt, t, camera); earth.update(dt, t, camera); mars.update(dt, t, camera); res.color.setRGB(1, 0.965, 0.92); res.intensity = day === 97 ? 4 : 5; }
       earth.set({ sunDir: sunW }); mars.set({ sunDir: sunW });
-      if (marsG.root.visible) marsG.update(dt, t, S, sunW);
       earthG.root.visible = mode === 'reentry' && S.alt < 9; if (earthG.root.visible) earthG.root.position.set(0, -(S.alt * 1000 - 20) - 2.2, -(S.range || 0));
       if (mode === 'launch') { const up = S.t > 0 && S.phase === 'ascent'; if (tower.root.visible) tower.update(t, up ? S.alt * 1000 : 0, S.thrust || 0, S.t); if (S.alt > 0.6) tower.root.visible = false; seat.update(dt, t, S); }
       // the cloud deck goes by in two breaths; after that only air
       const puff = S.phase === 'ascent' ? S.white || 0 : 0, dust = S.dust || 0;
-      const gr = marsG.root.visible && sky ? marsG.root : earthG.root.visible && sky ? earthG.root : null; res.fog = null; if (gr) { if (fogAt !== sky || Math.abs(fogAlt - S.alt) > 0.3) { fogAt = sky; fogAlt = S.alt; fogL = sky.fog?.(mode === 'reentry' ? 0.4 : 1.3); } if (fogL) { fogL.base = gr.position.y; res.fog = fogL; } } // air between us and the hills
+      const gr = earthG.root.visible && sky ? earthG.root : null; res.fog = null; if (gr) { if (fogAt !== sky || Math.abs(fogAlt - S.alt) > 0.3) { fogAt = sky; fogAlt = S.alt; fogL = sky.fog?.(mode === 'reentry' ? 0.4 : 1.3); } if (fogL) { fogL.base = gr.position.y; res.fog = fogL; } } // air between us and the hills
       v.u.uT.value = t % 600; v.u.uK.value = dust; v.mesh.visible = v.u.uK.value > 0.004; v.u.uSun.value.copy(sunW); const am = msky.ambient || c; v.u.uC.value.setRGB(0.80, 0.47, 0.27).multiplyScalar(0.35 + 0.9 * ((am.r + am.g + am.b) / 3) + 0.10 * res.intensity); const burnt = mode === 'launch' ? 0.44 * (S.fire || 0) ** 1.3 : 0; rush.update(dt, t, Math.max(puff, burnt), burnt > puff ? 30 : clamp(S.vel || 0, 40, 190) * 0.55); if (burnt > puff) { rush.u.uL.value.copy(sunW); rush.u.uSun.value.setRGB(0.95, 0.80, 0.66).multiplyScalar(0.075 * res.intensity); rush.u.uSky.value.setRGB(0.20, 0.16, 0.14).addScalar(0.35 * (S.fire || 0) ** 3); } else if (puff > 0 && sky) { rush.u.uL.value.copy(sunW); const am = sky.ambient; rush.u.uSun.value.copy(res.color).lerp(c.setRGB(1, 1, 1), 0.45).multiplyScalar(0.105 * res.intensity); rush.u.uSky.value.setRGB(am.r, am.g, am.b).lerp(c.setRGB(1, 1, 1).multiplyScalar((am.r + am.g + am.b) / 3), 0.6).multiplyScalar(1.5); } if (puff > 0) res.intensity *= 1 - 0.8 * puff;
       const hot = Math.max(S.plasma || 0, (S.fire || 0) ** 1.5 * 0.95); const gas = mode === 'launch' ? 0 : hot; plasma.object3D.visible = gas > 0.004; plasma.set({ intensity: gas, flow: [0.1, 1] }); // staging leaves a wisp of burnt gas (the cloud above), not a fire on the nose
       plasma.update(dt, t, camera);
@@ -78,7 +76,7 @@ export function createOutside(ctx, S, ship, shell) {
       else res.glow = 0;
       return res;
     },
-    dispose() { seat.dispose(); [stars, earth, mars, esky, msky, plasma].forEach((o) => o.dispose()); marsG.dispose(); earthG.dispose(); tower.dispose(); rush.dispose(); v.mesh.geometry.dispose(); v.mesh.material.dispose(); },
+    dispose() { seat.dispose(); [stars, earth, mars, esky, msky, plasma].forEach((o) => o.dispose()); earthG.dispose(); tower.dispose(); rush.dispose(); v.mesh.geometry.dispose(); v.mesh.material.dispose(); },
   };
 }
 
@@ -106,37 +104,6 @@ function launchTower(ctx) {
       ice.visible = T_ > -3 && T_ < 7; if (ice.visible) { const u = T_ + 3; fl.forEach((p, i) => { const k = Math.max(0, u - p.d * 0.7), y = p.y0 - 4.9 * k * k - (T_ > 0 ? h * 0.35 : 0); one.setScalar(y > -40 && k > 0 ? p.s : 0); m.compose(V(p.x * (1 + k * 0.10), y, p.z * (1 + k * 0.10)), q.setFromEuler(e.set(p.w * k, p.w * k * 0.7, i)), one); ice.setMatrixAt(i, m); }); ice.instanceMatrix.needsUpdate = true; }
     },
     dispose() { own.forEach((x) => x.dispose()); mats.forEach((x) => x.dispose()); lamps.dispose(); ice.dispose(); },
-  };
-}
-
-// Concord Field as seen from the flight deck: plain, rocks, pad three with its lights, the old apron, sheds and domes on the horizon
-function marsGround(ctx) {
-  const root = new THREE.Group(), T = THREE, mats = [], get = (n, o) => { const c = cloneMaterial(ctx.mats.getMat(n, o)); mats.push(c); return c; }, sand = get('mars_sand', { local: true, n: 1.4 }), rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(77), own = [];
-  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }, vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g); return lerp(lerp(hash(i, j), hash(i + 1, j), a), lerp(hash(i, j + 1), hash(i + 1, j + 1), a), b); }, fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.1, y * 2.1) * 0.26 + vn(x * 4.3, y * 4.3) * 0.14 + vn(x * 9, y * 9) * 0.07;
-  const H = (x, z) => { const d = Math.hypot(x, z), far = smooth(d, 70, 900); return (fbm(x / 26, z / 26) - 0.5) * 1.6 * smooth(d, 26, 70) + (fbm(x / 210 + 5, z / 210) - 0.45) * 34 * far + Math.max(0, fbm(x / 900 + 2, z / 900 + 7) - 0.42) * 900 * smooth(d, 1300, 3600); };
-  const g = new T.BufferGeometry(), P = [], U = [], I = [], K = [], NR = 150, NA = 220; for (let i = 0; i <= NR; i++) { const r = 4500 * (i / NR) ** 2.7; for (let j = 0; j <= NA; j++) { const a = j / NA * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r; const y = H(x, z), b = fbm(x / 70 + 3, z / 70 + 9), c2 = fbm(x / 420 + 1, z / 420), t = 0.62 + 0.55 * b + 0.35 * (c2 - 0.5) - 0.25 * smooth(fbm(x / 160 + 20, z / 38 + 4), 0.52, 0.68) * smooth(r, 30, 90) - 0.16 * smooth(y, 40, 160), soot = 1 - 0.45 * smooth(r, 60, 22) * (0.5 + b); P.push(x, y, z); U.push(x, -z); K.push(t * soot, t * soot * (0.96 + 0.08 * c2), t * soot * (0.90 + 0.18 * c2)); } } for (let i = 0; i < NR; i++) for (let j = 0; j < NA; j++) { const a = i * (NA + 1) + j, b = a + NA + 1; I.push(a, a + 1, b, b, a + 1, b + 1); }
-  g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setAttribute('color', new T.Float32BufferAttribute(K, 3)); sand.vertexColors = true; g.setIndex(I); g.computeVertexNormals(); const ground = new T.Mesh(g, sand); own.push(g); root.add(ground);
-  const hemi = new T.HemisphereLight(0xffffff, 0x000000, 0); void hemi;
-  const rockG = new T.IcosahedronGeometry(1, 2), rp = rockG.attributes.position; for (let i = 0; i < rp.count; i++) { const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), k = 0.72 + fbm(x * 1.7 + 9, y * 1.7 + z * 2.3) * 0.75; rp.setXYZ(i, x * k, y * k * 0.7, z * k); } rockG.computeVertexNormals(); const rocks = new T.InstancedMesh(rockG, get('mars_rock', { local: true }), 2600), m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(); own.push(rockG);
-  for (let i = 0; i < 2600; i++) { const a = i < 1500 ? rnd() * 6.283 : 1.571 + (rnd() - 0.5) * 2.2, r = 34 + 900 * rnd() ** 1.8, x = Math.cos(a) * r, z = Math.sin(a) * r, s = 0.12 + 1.5 * rnd() ** 7 + 0.35 * rnd() ** 2; m.compose(V(x, H(x, z) + s * 0.1, z), q.setFromEuler(e.set(rnd(), rnd() * 6, rnd())), V(s, s, s)); rocks.setMatrixAt(i, m); } root.add(rocks);
-  // pad three
-  const pad = new T.Group(); root.add(pad); const cv = document.createElement('canvas'); cv.width = cv.height = 2048; const x = cv.getContext('2d'); x.translate(1024, 1024); const k = 2048 / 48; x.lineWidth = 0.55 * k; x.strokeStyle = 'rgba(232,222,196,.92)'; x.beginPath(); x.arc(0, 0, 18 * k, 0, 7); x.stroke(); x.lineWidth = 0.3 * k; x.beginPath(); x.arc(0, 0, 10 * k, 0, 7); x.stroke(); x.strokeStyle = 'rgba(214,150,50,.95)'; x.lineWidth = 0.5 * k; for (let i = 0; i < 4; i++) { x.rotate(Math.PI / 2); x.beginPath(); x.moveTo(5 * k, 0); x.lineTo(9 * k, 0); x.stroke(); } x.fillStyle = 'rgba(232,222,196,.92)'; x.font = `700 ${8 * k}px "Arial Narrow",Arial,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('3', 0, 0.3 * k); x.fillStyle = 'rgba(22,16,12,.42)'; for (let i = 0; i < 240; i++) { x.save(); x.rotate(rnd() * 6.28); x.globalAlpha = rnd() * 0.5; x.fillRect((3 + rnd() * 4) * k, 0, (4 + rnd() * 12) * k, (0.05 + rnd() * 0.25) * k); x.restore(); }
-  const slab = new T.CylinderGeometry(23, 24.5, 1.2, 72); { const u = slab.attributes.uv, p = slab.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, p.getX(i), -p.getZ(i)); } const s1 = new T.Mesh(slab, get('concrete_apron', { local: true, dust: 0.55 })); s1.position.y = -0.35; own.push(slab); const markG = new T.CircleGeometry(23, 72); own.push(markG); const mark = new T.Mesh(markG, ctx.mats.makeDecal(cv, { wear: 0.55 })); mark.rotation.x = -Math.PI / 2; mark.position.y = 0.262; pad.add(s1, mark);
-  const lampG = new T.SphereGeometry(0.22, 10, 8), poleG = new T.CylinderGeometry(0.06, 0.1, 1, 8); own.push(lampG, poleG); const lamps = new T.InstancedMesh(lampG, get('emissive@FFD9A0', { e: 60 }), 24), poles = new T.InstancedMesh(poleG, get('metal_dark'), 24); for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; m.makeTranslation(Math.cos(a) * 21.5, 1.0, Math.sin(a) * 21.5); lamps.setMatrixAt(i, m); m.makeTranslation(Math.cos(a) * 21.5, 0.5, Math.sin(a) * 21.5); poles.setMatrixAt(i, m); } pad.add(lamps, poles);
-  // approach lights: a line leading to the pad from the south, and beyond it
-  const app = new T.InstancedMesh(lampG, get('emissive@FFFFFF', { e: 50 }), 40); for (let i = 0; i < 40; i++) { const z = 34 + Math.floor(i / 2) * 14; m.makeTranslation(i % 2 ? 2.4 : -2.4, 0.8, i < 20 ? z : -z + 140); app.setMatrixAt(i, m); } pad.add(app);
-  // sheds, tanks, masts, domes of Halcyon far off
-  const add = (geo, mat, px, py, pz, ry = 0) => { own.push(geo); const o = new T.Mesh(geo, mat); o.position.set(px, py + H(px, pz), pz); o.rotation.y = ry; root.add(o); return o; }, uvm = (geo, w) => { const u = geo.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * w, u.getY(i) * w); return geo; }, conc = get('concrete_board', { local: true, dust: 0.35 }), wm = get('metal_painted@B9B2A0', { local: true, dust: 0.4, wear: 0.5 }), dark = get('glass'), glowM = get('emissive@FFC98A', { e: 9 }); void dark;
-  add(uvm(new T.BoxGeometry(46, 11, 22), 24), conc, -88, 4, -150, 0.3); add(uvm(new T.BoxGeometry(18, 19, 18), 18), conc, -118, 8, -168, 0.3); add(uvm(new T.CylinderGeometry(3.4, 3.4, 15, 28), 14), wm, 74, 7, -122); add(uvm(new T.CylinderGeometry(3.4, 3.4, 15, 28), 14), wm, 83, 7, -126); add(uvm(new T.SphereGeometry(7, 32, 16, 0, 7, 0, 1.6), 14), wm, 98, 0, -108); add(uvm(new T.BoxGeometry(30, 5, 9), 14), wm, 60, 2, -180, -0.2); add(new T.BoxGeometry(30, 0.8, 0.1), glowM, -80, 6, -138.9, 0.3); add(new T.BoxGeometry(14, 0.6, 0.1), glowM, 59, 2.6, -175.4, -0.2);
-  for (const [px, pz, h] of [[-30, -70, 14], [32, -74, 14], [-140, -120, 34], [120, -210, 42]]) { add(new T.CylinderGeometry(0.12, 0.3, h, 8), get('metal_dark'), px, h / 2, pz); const l = new T.Mesh(lampG, get('emissive@FF3A20', { e: 40 })); l.position.set(px, h + H(px, pz), pz); l.scale.setScalar(1.8); root.add(l); }
-  const domeM = new T.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.18, metalness: 0.2, emissive: 0xffc890, emissiveIntensity: 0.35 }); domeM.onBeforeCompile = basePatch; for (const [px, pz, r] of [[420, -1500, 95], [560, -1560, 70], [310, -1600, 55], [660, -1440, 40]]) { const o = add(new T.SphereGeometry(r, 40, 20, 0, 7, 0, 1.5), domeM, px, -8, pz); o.scale.y = 0.62; }
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = !o.isInstancedMesh; } });
-  // It is lit by its own shader inputs, not by the cabin's lamps: the cabin sun already shines on it; sky light comes from an ambient term
-  let site = 'pad';
-  return {
-    root, site(s) { site = s; }, env(t) { mats.forEach((q) => { if (!q.isMeshStandardMaterial || q.name.startsWith('emissive')) return; q.envMap = t; q.envMapIntensity = 1; q.needsUpdate = true; }); domeM.envMap = t; domeM.needsUpdate = true; },
-    update(dt, t, S) { const oz = site === 'pad' ? 0 : 0, ox = site === 'pad' ? 0 : 62; root.position.set(-(ox + (S.drift?.[0] || 0)), -(S.height + 1.7) - (site === 'pad' ? 0.26 : H(62, 0) - 0.1), -(S.range || 0) - oz + (S.drift?.[1] || 0)); if (S.height > 60000) root.visible = false; },
-    dispose() { own.forEach((x) => x.dispose()); domeM.dispose(); lamps.dispose(); poles.dispose(); rocks.dispose(); app.dispose(); },
   };
 }
 

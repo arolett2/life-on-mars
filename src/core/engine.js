@@ -202,7 +202,7 @@ export class Engine {
       cam.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(f(41, 1) * s * 0.02, f(37, 4) * s * 0.02, f(29, 2) * s * 0.025)));
       this.shakeAmt *= Math.exp(-dt * 5);
     }
-    this.scene.updateMatrixWorld(); cam.updateMatrixWorld(true);
+    this.scene.updateMatrixWorld(); cam.updateMatrixWorld(true); L.before?.(cam); // whatever must know the exact line of sight, jolts included
     r.setRenderTarget(rt.main); r.render(this.scene, cam);
     const D = rt.main.depthTexture;
     if (L.ao > 0) {

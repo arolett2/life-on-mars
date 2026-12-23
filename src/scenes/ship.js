@@ -15,6 +15,9 @@ import { createBoarding } from './ship/boarding.js';
 import { createCrew } from './ship/crew.js';
 import { createOps } from './ship/ops.js';
 import { createCabin } from './ship/cabin.js';
+import { createLanding } from './landing/land.js';
+import { createLandCut } from './landing/cut.js';
+import { createPlay } from './landing/play.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep;
 const SKIP = Symbol('skip'), SEAT = [-0.62, 1.34, -0.84], G0 = 9.81;
@@ -93,9 +96,10 @@ async function load(ctx, progress) {
   let useStep = null, unstrap = null, sleep = null, seatUse = null;
   const say = (t, sec = 4, who = '') => ui.subtitle(who, t, sec);
 
-  const cut = createCutaway(ctx, { scene, sun }); cut.seat = outside.seat;
+  const land = outside.land = createLanding(ctx, S, scene, shell); // the real Mars behind the windows, for the landing and the start: landing/
+  const cut = createCutaway(ctx, { scene, sun }); cut.seat = outside.seat; const views2 = createLandCut(ctx, S, land, { scene, sun }), ear = () => (land.on ? views2 : cut);
   // the camera monitor on the shelf, and leaning over to the window
-  const cams = createCameras(ctx, outside.seat, S), monitor = createMonitor(ctx.mats, cams.texture, probes[0][1], applyProbe), lean = ascent.createLean(); monitor.object3D.position.set(-0.965, 1.250, -1.80); monitor.object3D.lookAt(-0.62, 1.40, -0.84); monitor.object3D.scale.setScalar(1.2); scene.add(monitor.object3D);
+  const cams = createCameras(ctx, outside.seat, S), monitor = createMonitor(ctx.mats, cams.texture, probes[0][1], applyProbe), lean = ascent.createLean(); cams.extra = land.belly; monitor.object3D.position.set(-0.965, 1.250, -1.80); monitor.object3D.lookAt(-0.62, 1.40, -0.84); monitor.object3D.scale.setScalar(1.2); scene.add(monitor.object3D);
   // ------------------------------------------------------------- script machinery (everything runs on the game clock)
   let token = 0, waits = [], clock = 0, holdEnter = 0, busyGoto = false; const loops = new Map();
   const mute = (p) => { p.catch(() => {}); return p; }; // a chapter may be left while things are still running
@@ -103,8 +107,8 @@ async function load(ctx, progress) {
   const until = (fn, max = 1e9) => { const tk = token, at = clock + max; return mute(new Promise((res, rej) => waits.push({ tk, fn, at, res, rej }))); };
   const alive = (tk) => { if (tk !== token) throw SKIP; };
   const cue = (id) => { try { return Promise.resolve(story.cue?.(id)); } catch { return Promise.resolve(); } };
-  const sfx = (id, o) => { try { o = cut.hear(id, o); return o === null ? null : audio.play?.(id, o); } catch { return null; } }; // outside, only what a camera there would hear
-  const loop = (id, vol = 1, fade = 0.6) => { const h = loops.get(id); if (vol <= 0) { h?.stop?.(fade); loops.delete(id); cut.tame(id); return; } if (h) h.setVolume?.(vol, 0.2); else loops.set(id, sfx(id, { vol, loop: true, fade })); cut.tame(id, loops.get(id), vol); };
+  const sfx = (id, o) => { try { o = ear().hear(id, o); return o === null ? null : audio.play?.(id, o); } catch { return null; } }; // outside, only what a camera there would hear
+  const loop = (id, vol = 1, fade = 0.6) => { const h = loops.get(id); if (vol <= 0) { h?.stop?.(fade); loops.delete(id); ear().tame(id); return; } if (h) h.setVolume?.(vol, 0.2); else loops.set(id, sfx(id, { vol, loop: true, fade })); ear().tame(id, loops.get(id), vol); };
   const quiet = (f = 0.4) => { for (const id of [...loops.keys()]) loop(id, 0, f); };
   const tween = (sec, fn) => mute((async () => { const t0 = clock; for (;;) { const k = Math.min(1, (clock - t0) / sec); fn(k); if (k >= 1) return; await wait(0); } })());
   const go = (name, ...a) => { token++; for (const w of waits) w.rej(SKIP); waits = []; useStep = unstrap = sleep = seatUse = null; Object.keys(on).forEach((k) => { on[k] = false; }); ui.hint(''); const f = scripts[name]; S.script = name; ctx.checkpoint?.({ phase: name === 'transit' ? 'day' + [3, 97, 201][a[0] || 0] : name }); f(...a).catch((e) => { if (e !== SKIP) console.error('ship ' + name, e); }); };
@@ -126,6 +130,8 @@ async function load(ctx, progress) {
   // Days end when the player goes to bed, and belts open when the player opens them: never by a clock (docs/PLAN.md, free to explore).
   const buckle = () => new Promise((r, j) => { unstrap = r; until(() => false).then(r, j); });
   const bed = async (told = 14) => { let done = false; const t0 = clock; on.berth = true; sleep = () => { done = true; }; mute(until(() => done || (clock - t0 > told && player.pos.z > 2.4)).then(() => { if (!done) ui.hint('The berth is at the back, whenever you like', 8); })); await until(() => done); on.berth = false; };
+  // after the start from Mars: out of the belts, and four hours later all of Mars in one window
+  async function adrift() { const tk = token; ui.objective('Unstrap when you like. Look down at the buckle.'); on.unstrap = true; await buckle(); alive(tk); sfx('seatbelt'); on.unstrap = false; await ui.fade(1, 0.9); alive(tk); views2.stop(); play.stop(); outside.scene('transit', 201); S.lamps = 0.8; freeFloat([-0.3, 1.5, -0.45], 0); openCabin(); on.berth = false; crew.at('cabin', 402); ui.fade(0, 1.6); ui.title('Four hours out', 'All of Mars fits in one window again', 5); ui.objective('The long way home. The berth is at the back, whenever you like.'); await bed(40); alive(tk); sfx('cloth'); await ui.fade(1, 1.8); alive(tk); go('homeTransit'); }
   const scripts = {
     // ======================================================= LAUNCH
     async launch() {
@@ -146,33 +152,14 @@ async function load(ctx, progress) {
     // ======================================================= TRANSIT: three days
     async transit(i = 0) {
       const tk = token, D = [3, 97, 201][i]; reset('transit', D); story.set?.('ship.day', D); if (i === 0 || player.mode !== 'float') freeFloat([-0.15, 1.35, 3.4], -1.2, 0.0); else freeFloat([-0.1, 1.35, 5.9], i === 1 ? 0 : -0.35);
-      crew.at('cabin', D); audio.ambience?.('ship_transit', 3); audio.music?.('transit', 5); loop('fan', 0.35); openCabin(); on.berth = false; ui.fade(1, 0.01); await wait(0.3); ui.fade(0, 2.4);
+      crew.at('cabin', D); if (D === 201) land.prefetch(); audio.ambience?.('ship_transit', 3); audio.music?.('transit', 5); loop('fan', 0.35); openCabin(); on.berth = false; ui.fade(1, 0.01); await wait(0.3); ui.fade(0, 2.4);
       ui.title(`Day ${D}`, ['Earth is small enough to cover with a thumb', 'Nothing ahead, nothing behind', 'Mars has a face now'][i], 5); const night = bed(); mute(night); await wait(6); if (on.berth) ui.objective(['Look out of the cupola while there is still something to see', 'The long middle. The tape deck works, the radio nearly does', 'Mars is close. Sleep once more, then take your seat'][i]);
       await night; alive(tk);
       sfx('cloth'); await ui.fade(1, 2.2); alive(tk); go(...(i < 2 ? ['transit', i + 1] : ['landing']));
     },
     // ======================================================= LANDING
-    async landing() {
-      const tk = token; reset('landing'); seat(); crew.at('seat'); audio.ambience?.('ship_cabin', 2); audio.music?.('mars', 5); ui.fade(1, 0.01); await wait(0.2); ui.fade(0, 2); ui.title('Day 214', 'Concord Field, Mars', 4); ui.objective('');
-      await cue('approach'); const site = (await cue('choose_site')) || story.flag?.('landing.site') || 'pad'; alive(tk); S.site = site; outside.site(site); const mode = (await cue('choose_mode')) || story.flag?.('landing.mode') || 'auto'; alive(tk); S.mode = mode;
-      cue('entry'); S.phase = 'entry'; S.t = 0; loop('reentry_roar', 0.2, 3); await tween(9, (k) => { S.plasma = smooth(k, 0.1, 1); S.g = lerp(0, 2.6, k); S.alt = lerp(120, 60, k); S.lamps = lerp(0.6, 0.3, k); loop('reentry_roar', 0.2 + k * 0.8); }); cue('plasma'); loop('rattle', 0.8);
-      const t1 = clock; await until(() => { const k = (clock - t1) / 15; S.alt = lerp(60, 14, k); S.g = 2.6 + Math.sin(k * 3) * 0.7; S.plasma = 1 - smooth(k, 0.72, 1); return k >= 1; });
-      loop('reentry_roar', 0, 2); cue('chute'); sfx('parachute'); engine.shake(2.6); S.kick = 1.5; S.g = 3.2; await wait(0.5); S.g = 0.7; outside.ground(true); await tween(9, (k) => { S.height = lerp(1900, 620, k); S.range = lerp(5200, 2600, k); S.alt = S.height / 1000; S.pitch = lerp(-0.20, -0.17, k) + Math.sin(k * 14) * 0.03 * (1 - k); S.roll = Math.sin(k * 11) * 0.06 * (1 - k); S.g = 0.5; }); cue('field_visual');
-      sfx('stage_bang', { vol: 0.5 }); loop('retro_burn', 0.9); loop('rattle', 0.5); S.thrust = 0.7; S.g = 1.1; cue('burn'); await tween(13, (k) => { const e = 1 - (1 - k) ** 1.7; S.height = lerp(620, 52, e); S.pitch = lerp(-0.17, -0.12, k); S.range = lerp(2600, 215, e); S.alt = S.height / 1000; S.gear = k > 0.4; });
-      cue('dust'); if (mode === 'manual') { ui.objective('Your ship. W A S D to steer over the marks'); ui.instrument(screens.reticle()); S.manual = true; S.drift = [14, -9]; S.driftV = [-0.6, 0.5]; } else { S.drift = [0.6, 0.3]; S.driftV = [0, 0]; }
-      const sec = mode === 'manual' ? 22 : 15; await tween(sec, (k) => { S.height = lerp(52, 0, k < 0.85 ? k * 1.06 : lerp(0.901, 1, (k - 0.85) / 0.15)); S.pitch = lerp(-0.12, 0, smooth(k, 0.1, 0.95)); S.range = 215 * (1 - k) ** 1.6; S.dust = smooth(k, 0.12, 0.75) * (site === 'pad' ? 1 : 0.55); S.alt = 0; loop('retro_burn', 0.9 + 0.1 * k); });
-      const off = Math.hypot(...S.drift); S.manual = false; ui.instrument(null); S.offset = off; quiet(0.25); sfx('touchdown'); engine.shake(off > 6 ? 3 : 2); S.kick = off > 6 ? 2 : 1; S.thrust = 0; S.g = 0.38; S.phase = 'down'; S.height = 0; if (site === 'apron') tween(0.8, (k) => { S.roll = 0.032 * k; S.pitch = -0.014 * k; }); 
-      cue(mode === 'manual' ? 'touchdown_manual' : 'touchdown_auto'); if (mode === 'manual') say(off < 3 ? 'Dead centre. They will frame that.' : off < 8 ? 'Inside the lights. Nearly all of us.' : 'We are on Mars. Let us not say which part.', 4, 'Marguerite');
-      sfx('hull_creak', { delay: 1.2 }); tween(9, (k) => { S.dust = (1 - k) * (site === 'pad' ? 1 : 0.55); }); await wait(4); cue('welcome'); await wait(6.5); alive(tk); ui.objective('Unstrap and go outside'); on.unstrap = true; await buckle(); alive(tk); sfx('seatbelt'); await board.dress(wait); alive(tk); story.set?.('ship.day', null); leave('mars', { spawn: 'landing' });
-    },
-    // ======================================================= HOME
-    async home() {
-      const tk = token; reset('home'); seat(); crew.at('seat'); story.set?.('ship.phase', 'home'); audio.ambience?.('ship_cabin', 2); audio.music?.('home', 5); await wait(1.2); cue('home_strap');
-      for (const i of [3, 4]) { await wait(1.2); alive(tk); ui.objective(i === 3 ? 'Arm the ascent engines' : 'Commit'); S.next = i; useStep = i; await until(() => useStep === null); S.ann[STEPS[i].ann] = 1; setLever(i, true); sfx(i === 4 ? 'switch_6' : 'switch_2', { pos: levers[i] }); }
-      ui.objective(''); S.next = -1; S.count = true; S.t = -4; await until(() => S.t >= -1); sfx('launch_ignition', { vol: 0.8 }); loop('launch_rumble', 0.8); loop('rattle', 0.4); S.dust = 0.3; tween(1.5, (k) => { S.thrust = k * 0.8; }); await until(() => S.t >= 0); engine.shake(1.5); S.phase = 'marsUp'; cue('home_liftoff');
-      tween(6, (k) => { S.dust = 0.9 * Math.sin(Math.PI * Math.min(1, k * 1.0 + 0.2)); }); await until(() => S.t >= 18); cue('home_farewell'); await until(() => S.t >= 38); sfx('engine_cutoff'); quiet(0.15); S.thrust = 0; S.kick = -1; S.phase = 'coast2'; await wait(3); cue('home_cutoff'); audio.ambience?.('ship_transit', 5);
-      ui.objective('Unstrap when you like. Look down at the buckle.'); on.unstrap = true; await buckle(); alive(tk); sfx('seatbelt'); on.unstrap = false; await ui.fade(1, 0.9); alive(tk); outside.scene('transit', 201); S.lamps = 0.8; freeFloat([-0.3, 1.5, -0.45], 0); openCabin(); on.berth = false; crew.at('cabin', 402); ui.fade(0, 1.6); ui.title('Four hours out', 'All of Mars fits in one window again', 5); ui.objective('The long way home. The berth is at the back, whenever you like.'); await bed(40); alive(tk); sfx('cloth'); await ui.fade(1, 1.8); alive(tk); go('homeTransit');
-    },
+    landing: () => play.landing(), // landing/play.js
+    home: () => play.home(),
     async homeTransit() {
       const tk = token; reset('transit', 402); freeFloat([-0.15, 1.35, 3.4], -1.2); crew.at('cabin', 402); audio.ambience?.('ship_transit', 3); audio.music?.('home', 5); openCabin(); on.berth = false; ui.fade(1, 0.01); await wait(0.3); ui.fade(0, 2.4); ui.title('Day 402', 'The blue one gets bigger every morning', 5); const night = bed(); mute(night); await wait(6);
       if (on.berth) ui.objective(story.flag?.('case.have') || story.flag?.('decision') === 'keep' ? 'You still have the tape. There is a deck on the wall, and nobody else to hear it' : 'Sleep, and wake up home'); await night; alive(tk); await ui.fade(1, 2); alive(tk); go('reentry');
@@ -189,7 +176,7 @@ async function load(ctx, progress) {
 
   // ------------------------------------------------------------- put everything in the state a chapter starts from
   function reset(phase, day = 0) {
-    cut.stop(); lean.reset(player); cams.reset(); S.met = null; S.white = 0; quiet(0.5); Object.assign(S, { phase, day, fire: 0, t: -90, count: false, thrust: 0, plasma: 0, dust: 0, kick: 0, flash: 0, roll: 0, yaw: 0, manual: false, height: 0, next: -1, master: 0, stage: 1, vel: 0, range: 0, rate: 0, ann: {} }); ui.instrument(null); engine.setFade(['transit', 'landing', 'reentry'].includes(phase) ? 1 : 0); L.fov = 68; L.vignette = 0.25;
+    views2.stop(); play.stop(); cut.stop(); if (phase === 'transit' && land.stage) land.dispose(); lean.reset(player); cams.reset(); S.met = null; S.white = 0; quiet(0.5); Object.assign(S, { phase, day, fire: 0, t: -90, count: false, thrust: 0, plasma: 0, dust: 0, kick: 0, flash: 0, roll: 0, yaw: 0, manual: false, height: 0, next: -1, master: 0, stage: 1, vel: 0, range: 0, rate: 0, ann: {} }); ui.instrument(null); engine.setFade(['transit', 'landing', 'reentry'].includes(phase) ? 1 : 0); L.fov = 68; L.vignette = 0.25;
     const done = phase === 'launch' ? 0 : 5; STEPS.forEach((s, i) => { setLever(i, i < done && !(phase === 'home' && i > 2), true); if (i < done && !(phase === 'home' && i > 2)) S.ann[s.ann] = 1; });
     S.power = done ? 1 : 0; S.lamps = done ? 0.6 : 0.10; S.alt = 0; S.g = 1; S.pitch = 0;
     if (phase === 'launch') ascent.flight(S, 0); if (phase === 'transit') { S.g = 0; S.lamps = { 3: 0.95, 97: 0.5, 201: 0.8, 402: 0.9 }[day]; } if (phase === 'landing') { S.g = 0; S.alt = 160; S.pitch = -0.32; } if (phase === 'home') { S.g = 0.38; } if (phase === 'reentry') { S.g = 0; S.alt = 330; S.pitch = -0.4; }
@@ -198,7 +185,7 @@ async function load(ctx, progress) {
   // what the body feels, in ship axes (which way things fall)
   function feel() {
     const v = V(0, 0, 0); if (S.phase === 'launch') v.set(0, 0, G0); else if (S.phase === 'ascent') v.set(0, 0, S.thrust * (S.felt || 1.6) * G0); // the engines push along the hull; that is all a body feels
-    else if (S.phase === 'marsUp') v.set(0, -0.38 - S.thrust * 0.5, S.thrust * 1.0 * smooth(S.t, 4, 16)).multiplyScalar(G0); else if (['landing', 'entry', 'home', 'down', 'reentry'].includes(S.phase)) v.set(0, -S.g * 0.96, -S.g * 0.2 * (S.plasma || 0)).multiplyScalar(G0);
+    else if (['landing', 'entry', 'home', 'marsUp', 'down', 'reentry'].includes(S.phase)) v.set(0, -S.g * 0.96, -S.g * 0.2 * (S.plasma || 0)).multiplyScalar(G0);
     return v;
   }
 
@@ -214,7 +201,9 @@ async function load(ctx, progress) {
   add('letter', P.letter, { label: 'Letter from home', onUse: () => ui.document({ title: 'Letter, folded many times', html: '<p>Dear Lark,</p><p>The mango tree came down in the storm. We made a table of it. There is a place at it for you, on the side by the window, and nobody is allowed to sit there.</p><p>Look up on the fourteenth. We will be looking back.</p><p>Come home.</p>' }) });
   add('hatch', P.hatch, { label: 'Airlock', onUse: () => { sfx('hull_creak', { pos: P.hatch }); say('Pressure on the other side: none at all.', 4); } });
   P.cupola.visible = false;
-  const link = { levers, say, cue, sfx, loop, wait, until, outside, P, on, scene, probes, step, arm: (i) => { useStep = i; S.next = i; }, disarm: () => { useStep = null; }, busy: () => cut.on || busyGoto, person: () => crew.body(), fan: (k) => { if (loops.has('fan')) loops.get('fan').setVolume?.(0.4 * k, 0.4); } }; ops.bind(link); things.bind(link); cut.bind({ S, ops, lean, cams, outside, feel }); await crew.bind(link);
+  const link = { levers, say, cue, sfx, loop, wait, until, outside, P, on, scene, probes, step, arm: (i) => { useStep = i; S.next = i; }, disarm: () => { useStep = null; }, busy: () => cut.on || views2.on || busyGoto, person: () => crew.body(), fan: (k) => { if (loops.has('fan')) loops.get('fan').setVolume?.(0.4 * k, 0.4); } }; ops.bind(link); things.bind(link); cut.bind({ S, ops, lean, cams, outside, feel }); views2.bind({ feel }); await crew.bind(link);
+  const play = createPlay({ S, land, views: views2, ctx, cue, say, sfx, loop, quiet, wait, until, tween, reset, seat, crew, leave, go, screens, reticle: () => screens.drawReticle(), guard: () => { const tk = token; return () => alive(tk); }, unstrap: () => { on.unstrap = true; return buckle(); }, dress: () => board.dress(wait), adrift,
+    switches: async (ok) => { for (const i of [3, 4]) { await wait(1.2); ok(); ui.objective(i === 3 ? 'Arm the ascent engines' : 'Commit'); S.next = i; useStep = i; await until(() => useStep === null); S.ann[STEPS[i].ann] = 1; setLever(i, true); sfx(i === 4 ? 'switch_6' : 'switch_2', { pos: levers[i] }); } } });
 
   // ------------------------------------------------------------- frame
   const tmpS = V(0, 0, 0), look = { exposure: 1.0, auto: [-1.6, 2.1], bloom: 0.09, ao: 1, aoRadius: 0.35, vignette: 0.25, grain: 0.02, fov: 68, near: 0.03, far: 20000, shafts: null, fog: { density: 0, height: 1000, base: 0, color: [0, 0, 0], sun: [0, 0, 0] } };
@@ -227,21 +216,21 @@ async function load(ctx, progress) {
     if (S.phase === 'ascent' || S.dip) { const k = S.phase === 'ascent' && !cut.on && (cut.stays || !ctx.store.get('outside', true)) ? ascent.dip(S.t) : 0; if (k > 0 || S.dip) { engine.setFade(k); ui.dot.style.opacity = k > 0.3 ? 0 : ''; } S.dip = k; const w = k > 0 ? ascent.caption(S.t) : null; if (w && w[0] !== S.said) { S.said = w[0]; ui.subtitle('', ''); ui.title(...w, 1.6); } } // a player who stays in the cockpit: the jumps in time dip to black
     if (S.eyes && S.count && S.t >= -2) { if ((cut.stays || !ctx.store.get('outside', true)) && !cut.on && outside.seat.on && S.t < 1 && !lean.used && Math.hypot(player.yaw - S.eyes[0], player.pitch - S.eyes[1]) < 0.35) lean.glance(10, player, S, 'rest'); S.eyes = null; } // whoever stays inside and still looks at the red button sees the tower fall away, then the front windows
     if (cut.ready && S.script === 'launch' && cut.run(dt, t)) return; // the broadcast has the picture: launch/cutaway.js
+    if (play.busy) { land.tick(dt, t); if (views2.run(dt, t)) return; }
     simulate(dt, t);
   }
   function flight(dt) { // the numbers behind the windows
+    if (play.busy) return play.fly(dt);
     if (S.phase === 'launch' || S.phase === 'ascent') { ascent.flight(S, clock); S.g = S.acc.length() / G0; }
     if (S.phase === 'coast' || S.phase === 'coast2') { S.roll += ((S.phase === 'coast' ? 0.42 : 0) - S.roll) * (1 - Math.exp(-dt * 0.35)); S.met = (S.met ?? 0) + dt; S.pitch += ((S.phase === 'coast' ? -0.27 : -0.10) - S.pitch) * (1 - Math.exp(-dt * 0.12)); S.g = 0; }
-    if (S.phase === 'marsUp') { const t = Math.max(0, S.t); S.height = 0.9 * t ** 3.1; S.alt = S.height / 1000; S.pitch = lerp(-0.05, 0.55, smooth(t, 7, 19)) - 0.53 * smooth(t, 24, 38); S.roll = -0.42 * smooth(t, 3, 9) * (1 - smooth(t, 22, 32)) + 0.006 * S.thrust * Math.sin(clock * 3.7); S.vel = 5000 * (t / 38) ** 1.8; S.g = S.acc.length() / G0; }
-    if (S.manual) { const I = ctx.input, a = 2.4, w = [0.55 * Math.sin(clock * 0.7), 0.35 * Math.cos(clock * 0.53)]; S.driftV[0] += ((I.down('KeyD') ? 1 : 0) - (I.down('KeyA') ? 1 : 0)) * a * dt + w[0] * dt; S.driftV[1] += ((I.down('KeyW') ? 1 : 0) - (I.down('KeyS') ? 1 : 0)) * a * dt + w[1] * dt; for (const i of [0, 1]) { S.driftV[i] *= Math.exp(-dt * 0.25); S.drift[i] = clamp(S.drift[i] + S.driftV[i] * dt, -20, 20); } S.roll = -S.driftV[0] * 0.02; screens.drawReticle(); }
-    else if (S.phase === 'transit') S.roll = 0;
+    if (S.phase === 'transit') S.roll = 0;
   }
   function simulate(dt, t) {
     // felt acceleration, eased, with the kick of staging and touchdown
     const f = feel(); S.kick = (S.kick || 0) * Math.exp(-dt * 6); f.z -= S.kick * 22 * (S.phase === 'down' || S.phase === 'landing' ? 0 : 1); if (S.phase === 'down') f.y -= S.kick * 25; S.acc.lerp(f, S.jump ? 1 : 1 - Math.exp(-dt * 5)); S.jump = false; const g = S.acc.length() / G0;
     const shake = S.phase === 'ascent' ? ascent.shaking(S) : S.phase === 'marsUp' ? 0.22 * S.thrust : S.phase === 'launch' ? S.thrust * 1.1 : (S.plasma || 0) * (0.45 + 0.3 * Math.sin(t * 1.7) * Math.sin(t * 3.1)) + (S.thrust > 0 ? 0.2 * S.thrust : 0); if (shake > 0.01 && dt > 0) engine.shake(shake);
     if (player.mode === 'seat' && player.seat) { const push = clamp(S.acc.z / G0 - (S.phase === 'launch' ? 1 : 0), -0.6, 3.2) * 0.012, drop = clamp(-S.acc.y / G0, 0, 3) * 0.006; player.seat.pos[2] = SEAT[2] + push; player.seat.pos[1] = SEAT[1] - drop - (S.squeeze || 0); const b = Math.min(1.4, shake) * 0.0035; player.seat.pos[0] = SEAT[0] + b * (Math.sin(t * 13.1) + 0.6 * Math.sin(t * 21.7 + 1)); player.seat.pos[1] += b * (Math.sin(t * 15.3 + 2) + 0.7 * Math.sin(t * 27.1)); } // the body rides the vibration, slower than the picture shakes
-    if (player.mode === 'seat' && player.seat) { const l = lean.update(dt, ctx.input, g, !['launch', 'ascent', 'coast'].includes(S.phase), player, S); for (const i of [0, 1, 2]) player.seat.pos[i] += l.getComponent(i); }
+    if (player.mode === 'seat' && player.seat) { lean.peer(S.phase === 'landing' && land.on ? clamp((S.m - 511) / 6, 0, 1) : S.phase === 'down' && land.on ? 1 - clamp((land.state.dust.age - 17) / 6, 0, 1) : 0, player); const l = lean.update(dt, ctx.input, g, !['launch', 'ascent', 'coast'].includes(S.phase), player, S); for (const i of [0, 1, 2]) player.seat.pos[i] += l.getComponent(i); }
    
     const load_ = clamp(g - 1.1, 0, 2.6); L.fov = lerp(68, 60, load_ / 2.6); L.vignette = 0.25 + load_ * 0.16; const e = dt ? 1 - Math.exp(-dt * 3) : 1, k = engine.look; k.fov += (L.fov - k.fov) * e; k.vignette += (L.vignette - k.vignette) * e; k.saturation = 1 - load_ * 0.09;
     S.fire = Math.max(0, (S.fire || 0) - dt * 0.75);
@@ -250,10 +239,10 @@ async function load(ctx, progress) {
     if (tapeOn) for (const r of reels) if (r) r.rotateY(-dt * (r === reels[0] ? 1.9 : 2.7)); S.tape = tapeOn; mascot.update(dt, t);
     S.shake = shake; crew.update(dt, t);
     // outside and its light
-    const o = ops.sky(outside.update(dt, t, engine.camera)); sun.color.copy(o.color); sun.intensity = o.intensity; tmpS.copy(o.dir); sun.position.copy(sun.target.position).addScaledVector(tmpS, 14); sun.visible = o.intensity > 0.01;
+    land.tick(dt, t); const o = ops.sky(outside.update(dt, t, engine.camera)); sun.color.copy(o.color); sun.intensity = o.intensity; tmpS.copy(o.dir); sun.position.copy(sun.target.position).addScaledVector(tmpS, 14); sun.visible = o.intensity > 0.01;
     // light that bounces off whatever the sun hits: strongest when it comes in square through a window
     const inF = Math.max(0, -tmpS.z), inC = Math.max(0, tmpS.x); if (inF * 1.0 > inC) bounce.position.set(-tmpS.x * 0.8, 1.2, 0.3); else bounce.position.set(-0.5, 1.0, 4.5 - tmpS.z * 0.8); bounce.intensity = o.intensity * 0.16 * Math.max(inF, inC * (1 - 0.94 * (S.shade || 0))); if (S.phase === 'ascent' || S.phase === 'coast') { bounce.position.set(-tmpS.x * 0.7, 1.35, -0.9); bounce.intensity = o.intensity * 0.17 * Math.max(inF, 0.75 * Math.abs(tmpS.x)); } bounce.color.copy(o.color); board.update(bounce, dt);
-    engine.look.fog = o.fog || look.fog; glow.color.copy(o.glowColor); glow.intensity = o.glow; const fl = S.phase === 'ascent' || S.plasma > 0.3 ? (Math.sin(t * 37) * Math.sin(t * 23.7) > 0.72 ? 0.55 : 1) : 1; if (S.flash) S.flash = Math.max(0, S.flash - dt * 1.5);
+    engine.look.fog = o.fog || look.fog; glow.color.copy(o.glowColor); glow.intensity = o.glow; { const f = land.on ? Math.min(1, (o.glowLow || 0) * 6) : 0; glow.position.set(0, 1.45 + 0.27 * f, -1.9 + 0.40 * f); } /* the fire of the entry shines in from beyond the panes: no lamp in the room, and it stands still */ const fl = S.phase === 'ascent' || S.plasma > 0.3 ? (Math.sin(t * 37) * Math.sin(t * 23.7) > 0.72 ? 0.55 : 1) : 1; if (S.flash) S.flash = Math.max(0, S.flash - dt * 1.5);
     const pk = S.phase === 'launch' || S.phase === 'ascent' ? 0.03 : S.phase === 'coast' ? 0.4 : 1; if (pk !== paneK) { paneK = pk; shown = -1; } const lampK = S.lamps * S.lampK * fl * (S.flash > 0.2 && S.flash < 0.7 ? 0.25 : 1); if (Math.abs(lampK - shown) > 0.002) { shown = lampK; applyLamps(lampK); }
     // powered things
     const pw = S.power; for (const n in byMat) { if (n.startsWith('scr_')) byMat[n].forEach((m) => { const p2 = /sys|ann2/.test(n) ? Math.min(pw, S.bus2) : pw; m.emissiveIntensity = p2 > 0.05 ? 1.5 * (p2 < 1 ? p2 * (0.6 + 0.4 * Math.sin(t * 60)) : 1) : 0; }); else if (n.startsWith('led_')) { const i = +n[4]; const lit = S.test ? 5 : i ? (S.ann[STEPS[i - 1].ann] ? 5 : S.next === i - 1 ? (Math.sin(t * 6) > 0 ? 4 : 0.2) : 0) : n === 'led_off' ? 0 : 3.2; byMat[n].forEach((m) => { m.emissiveIntensity = lit * (i ? 1 : pw); if (i && !S.ann[STEPS[i - 1].ann]) m.emissive.setRGB(1, 0.5, 0.08); else if (i) m.emissive.setRGB(0.15, 1, 0.3); }); } }
@@ -264,6 +253,7 @@ async function load(ctx, progress) {
   // its prompt shows for a moment when the player has moved his eyes to it, and never over another picture or beside a task
   interact.add(monitor.screen, { label: () => (lean.since < 2.5 ? `Next camera: ${cams.names[(cams.current + 1) % cams.count].toLowerCase()}` : null), range: 1.8, pad: 0.0, through: true, enabled: () => player.mode === 'seat' && !cut.on && !on.unstrap && S.power > 0.3 && outside.seat.on && !story.talking, onUse: () => { sfx('switch_2', { pos: monitor.screen, vol: 0.5 }); cams.next(); } });
   const pose = (phase, day, fn) => () => { token++; waits.forEach((w) => w.rej(SKIP)); waits = []; S.script = null; reset(phase, day); if (phase === 'transit') { player.mode = 'none'; } S.power = 1; engine.setFade(0); fn?.(); if (S.phase === 'ascent' || S.phase === 'launch') flight(0); S.acc.copy(feel()); mascot.settle(); ops.settle(40); things.settle(40); for (let i = 0; i < 3; i++) simulate(0, 40 + i); engine.look.fov = 68; screens.all(40); shown = -1; };
+  const at = (fn, phase = 'landing') => ({ pos: [-0.62, 1.34, -0.84], yaw: -0.15, pitch: -0.06, setup: pose(phase, 0, () => { if (!land.stage) return console.warn('open with ?phase=landing'); land.take(phase === 'home' ? 'rise' : 'land'); S.phase = 'landing'; S.lamps = 0.5; fn(); S.phase = S.m >= 545 ? 'down' : S.phase; }) });
   const asc = (t) => pose('launch', 0, () => { S.phase = 'ascent'; S.t = t; S.stage = t > ascent.AT.staging ? 2 : 1; S.thrust = t < -2.7 ? 0 : t < 0 ? 0.35 : 1; if (t < 0) S.phase = 'launch'; S.lamps = 0.45; STEPS.forEach((s, i) => { S.ann[s.ann] = 1; setLever(i, true, true); }); });
   const views = {
     pad_dawn: { pos: [-0.62, 1.34, -0.84], yaw: -0.22, pitch: -0.1, setup: pose('launch', 0, () => { S.lamps = 0.6; S.ann = { 'MAIN BUS': 1, 'FUEL PRESS': 1 }; S.next = 2; setLever(0, 1, 1); setLever(1, 1, 1); }) },
@@ -286,20 +276,19 @@ async function load(ctx, progress) {
     node_suit: { pos: [0.65, 1.45, 0.45], yaw: 1.95, pitch: -0.12, setup: pose('transit', 3) },
     berth: { pos: [-0.3, 1.5, 6.0], yaw: 2.88, pitch: -0.12, setup: pose('transit', 97, () => { S.lamps = 0.6; }) },
     home_day402: { pos: [-0.1, 1.35, 4.2], yaw: -1.5, pitch: 0.02, setup: pose('transit', 402) },
-    home_liftoff: { pos: [-0.62, 1.34, -0.84], yaw: -0.15, pitch: -0.02, setup: pose('home', 0, () => { Object.assign(S, { phase: 'marsUp', t: 6.2, thrust: 0.8, dust: 0.1 }); flight(0); }) },
+    home_pad: at(() => play.rise(-60), 'home'), home_liftoff: at(() => { S.thrust = 0.85; play.rise(3.2); }, 'home'), home_climb: at(() => { S.thrust = 0.85; play.rise(12); }, 'home'),
     home_earth: { pos: [-0.62, 1.34, -0.84], yaw: -0.15, pitch: 0, setup: pose('reentry', 0, () => { Object.assign(S, { alt: 300, pitch: -0.38 }); }) },
     final: { pos: [-0.62, 1.34, -0.84], yaw: -0.1, pitch: 0, setup: pose('reentry', 0, () => { Object.assign(S, { alt: 1.6, range: 10400, pitch: -0.23, yaw: 0.115, g: 1, lamps: 0.45 }); }) },
     runway: { pos: [-0.62, 1.34, -0.84], yaw: -0.15, pitch: 0, setup: pose('reentry', 0, () => { Object.assign(S, { alt: 0.14, range: 940, pitch: -0.2, yaw: 0.115, g: 1, lamps: 0.45 }); }) },
-    plasma: { pos: [-0.62, 1.34, -0.84], yaw: -0.2, pitch: 0.05, setup: pose('landing', 0, () => { Object.assign(S, { phase: 'entry', plasma: 1, alt: 50, g: 2.6, lamps: 0.3 }); }) },
-    descent: { pos: [-0.62, 1.34, -0.84], yaw: -0.15, pitch: -0.02, setup: pose('landing', 0, () => { outside.site('pad'); outside.ground(true); Object.assign(S, { height: 74, range: 300, pitch: -0.13, alt: 0.07, thrust: 0.7, g: 1.1, dust: 0.05 }); }) },
-    dust: { pos: [-0.62, 1.34, -0.84], yaw: -0.15, pitch: -0.02, setup: pose('landing', 0, () => { outside.site('pad'); outside.ground(true); Object.assign(S, { height: 16, range: 62, pitch: -0.05, alt: 0, thrust: 0.8, g: 1.1, dust: 0.7 }); }) },
+    // the landing by its mission clock; all of them need ?phase=landing, which loads the ground
+    mars_orbit: at(() => play.orbit(0)), glow: at(() => play.pose(72)), plasma: at(() => play.pose(112)), jerk: at(() => play.pose(453)), swing: at(() => play.pose(460)), shield_off: at(() => play.pose(466)), lines: at(() => play.pose(489)), burn: at(() => play.pose(497)), m600: at(() => play.pose(504.8)), descent: at(() => play.pose(510)), m120: at(() => play.pose(515)), m60: at(() => play.pose(521.2)), m20: at(() => play.pose(532.4)), dust: at(() => play.pose(540.8)), down3: at(() => play.pose(548)), down12: at(() => play.pose(557)), down40: at(() => play.pose(585)),
   };
   progress(0.95);
   return {
-    id: 'ship', scene, look, sun, gravity: 9.81, views, state: S, ops, things, crew, go, spawns: { default: { pos: [SEAT[0], SEAT[1] - 1.68, SEAT[2]], yaw: 0 } },
-    cut, cameras: cams, async enter(from, o = {}) { board.asked = !!o.board; const ph = o.phase || new URLSearchParams(location.search).get('phase') || 'launch'; if (ph === 'launch' && !new URLSearchParams(location.search).has('nostage')) { progress(0.95, 'The pad'); if (await cut.prepare()) outside.seat.attach(cut.film.stage); } if (/^day(3|97|201)$/.test(ph)) go('transit', { day3: 0, day97: 1, day201: 2 }[ph]); else go(scripts[ph] ? ph : 'launch'); simulate(0, 0); },
-    update, exit() { cut.stop(); player.roll = 0; ui.dot.style.opacity = ''; token++; waits.forEach((w) => w.rej(SKIP)); waits = []; quiet(0.5); offs.forEach((f) => f?.()); player.speedScale = 1; ui.instrument(null); crew.dispose(); },
-    dispose() { ops.dispose(); board.dispose(); things.dispose(); cams.dispose(); monitor.dispose(); outside.dispose(); cut.dispose(); set.dispose(); smT.dispose(); screens.dispose(); mascot.dispose(); artTex.dispose(); probes.forEach(([, p]) => p.dispose()); sun.shadow.map?.dispose(); },
+    id: 'ship', play, land, views2, scene, look, sun, gravity: 9.81, views, state: S, ops, things, crew, go, spawns: { default: { pos: [SEAT[0], SEAT[1] - 1.68, SEAT[2]], yaw: 0 } },
+    cut, cameras: cams, async enter(from, o = {}) { board.asked = !!o.board; const ph = o.phase || new URLSearchParams(location.search).get('phase') || 'launch'; if (ph === 'launch' && !new URLSearchParams(location.search).has('nostage')) { progress(0.95, 'The pad'); if (await cut.prepare()) outside.seat.attach(cut.film.stage); } if (ph === 'landing' || ph === 'home') { progress(0.95, 'Concord Field'); await land.prepare((k) => progress(0.95 + 0.05 * k, 'Concord Field')); } if (/^day(3|97|201)$/.test(ph)) go('transit', { day3: 0, day97: 1, day201: 2 }[ph]); else go(scripts[ph] ? ph : 'launch'); simulate(0, 0); },
+    update, exit() { views2.stop(); play.stop(); cut.stop(); player.roll = 0; ui.dot.style.opacity = ''; token++; waits.forEach((w) => w.rej(SKIP)); waits = []; quiet(0.5); offs.forEach((f) => f?.()); player.speedScale = 1; ui.instrument(null); crew.dispose(); },
+    dispose() { ops.dispose(); board.dispose(); things.dispose(); cams.dispose(); views2.dispose(); land.dispose(); monitor.dispose(); outside.dispose(); cut.dispose(); set.dispose(); smT.dispose(); screens.dispose(); mascot.dispose(); artTex.dispose(); probes.forEach(([, p]) => p.dispose()); sun.shadow.map?.dispose(); },
   };
 }
 export default { id: 'ship', load };

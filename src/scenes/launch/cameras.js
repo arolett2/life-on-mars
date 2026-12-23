@@ -13,16 +13,17 @@ export function createCameras(ctx, view, S) {
       vec4 k = texture2D(tTag, vUv); c = mix(c, k.rgb, k.a); gl_FragColor = vec4(max(c, 0.) * uOn, 1.); }`, { tC: { value: hdr.texture }, tTag: { value: tag }, uE: { value: 1 }, uLost: { value: 0 }, uT: { value: 0 }, uOn: { value: 0 } });
   const list = mounts(); let cur = 0, chosen = false, acc = 1, wrote = '', idle = false;
   const label = (lost) => { const s = S.met ?? S.t, clock = (s < 0 ? 'T-' : 'T+') + [Math.abs(s) / 60, Math.abs(s) % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join(':'), k = cur + clock + lost; if (k === wrote) return; wrote = k; g.clearRect(0, 0, W, H); g.font = '600 25px "SF Mono",Menlo,Consolas,monospace'; g.textBaseline = 'middle'; const put = (t, x, y, al, col) => { g.textAlign = al; const w = g.measureText(t).width + 14; g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(al === 'right' ? x - w + 7 : al === 'center' ? x - w / 2 : x - 7, y - 16, w, 32); g.fillStyle = col; g.fillText(t, x, y); };
-    put(`${cur + 1} ${list[cur].name}`, 22, 30, 'left', '#f4f1e2'); put(clock, W - 22, 30, 'right', '#f4f1e2'); if (lost) put('NO PICTURE', W / 2, H / 2, 'center', '#ffb84a'); tag.needsUpdate = true; };
+    put(api.extra?.on ? api.extra.name : `${cur + 1} ${list[cur].name}`, 22, 30, 'left', '#f4f1e2'); put(clock, W - 22, 30, 'right', '#f4f1e2'); if (lost) put('NO PICTURE', W / 2, H / 2, 'center', '#ffb84a'); tag.needsUpdate = true; };
   const api = {
+    extra: null, // a picture from somewhere else while it is on: { on, name, exposure, draw(target, cam) }, as in the Mars landing
     count: list.length, names: list.map((x) => x.name), get current() { return cur; }, texture: out.texture,
     // auto(n): what the screen shows by itself as the flight goes on, as long as nobody has chosen a camera
     auto(n) { if (!chosen) { api.setCamera(n); chosen = false; } }, reset() { chosen = false; api.auto(0); },
     setCamera(n) { chosen = true; cur = ((Math.round(n) % list.length) + list.length) % list.length; acc = 1; S.camera = cur; return cur; }, next() { return api.setCamera(cur + 1); },
     // looking: the player can see the screen; otherwise it rests
-    update(dt, t, looking = true) { mat.uniforms.uOn.value = view.on ? 1 : 0; if (!view.on || !mat.uniforms.uOn.value) { if (!idle) { idle = true; acc = 1; wrote = ''; if (!mat.uniforms.uOn.value) engine.pass(mat, out); } return; } idle = false; acc += dt * (looking ? 10 : 1); if (acc < 1) return; acc = 0;
-      const r = engine.renderer, c = list[cur], lost = S.t > 0 && S.alt > c.reach; label(lost); mat.uniforms.uLost.value = lost ? 1 : S.alt > c.reach * 0.6 ? 0.12 : 0; mat.uniforms.uT.value = t % 60;
-      if (!lost) { cam.fov = c.at(cam, view.stage, S, t); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); mat.uniforms.uE.value = c.exposure * (S.alt > 3 ? 0.62 : 1); const ac = r.autoClear; r.autoClear = true; view.fogOn(); view.ground(cur < 3); r.setRenderTarget(hdr); r.render(view.stage.scene, cam); view.ground(false); view.fogOff(); r.autoClear = ac; }
+    update(dt, t, looking = true) { const X = api.extra?.on ? api.extra : null, live = view.on || !!X; mat.uniforms.uOn.value = live ? 1 : 0; if (!live || !mat.uniforms.uOn.value) { if (!idle) { idle = true; acc = 1; wrote = ''; if (!mat.uniforms.uOn.value) engine.pass(mat, out); } return; } idle = false; acc += dt * (looking ? 10 : 1); if (acc < 1) return; acc = 0;
+      const r = engine.renderer, c = list[cur], lost = !X && S.t > 0 && S.alt > c.reach; label(lost); mat.uniforms.uLost.value = lost ? 1 : !X && S.alt > c.reach * 0.6 ? 0.12 : 0; mat.uniforms.uT.value = t % 60;
+      if (X) { mat.uniforms.uE.value = X.exposure; const ac = r.autoClear; r.autoClear = true; X.draw(hdr, cam); r.autoClear = ac; } else if (!lost) { cam.fov = c.at(cam, view.stage, S, t); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); mat.uniforms.uE.value = c.exposure * (S.alt > 3 ? 0.62 : 1); const ac = r.autoClear; r.autoClear = true; view.fogOn(); view.ground(cur < 3); r.setRenderTarget(hdr); r.render(view.stage.scene, cam); view.ground(false); view.fogOff(); r.autoClear = ac; }
       engine.pass(mat, out); r.setRenderTarget(null); },
     dispose() { hdr.dispose(); out.dispose(); mat.dispose(); tag.dispose(); },
   }; S.camera = 0; return api;

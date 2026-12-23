@@ -1,0 +1,128 @@
+// Helpers for interiors.js: fewer draw calls (tints become vertex colours), dirt and contact shadows (one mesh a room), and which rooms can be seen from where.
+import * as THREE from 'three';
+import { cloneMaterial } from '../core/shading.js';
+
+// ---------------------------------------------------------------- merge meshes whose materials differ only in tint
+const ATTR = [['position', 3], ['normal', 3], ['uv', 2], ['uv1', 2]];
+export function mergeTints(set) {
+  const groups = new Map(), v = new THREE.Vector3(), nm = new THREE.Matrix3(); set.root.updateMatrixWorld(true);
+  set.root.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    const n = o.material.name || '', g = o.geometry; if (/art=|^emissive|^screen/.test(n)) return;
+    for (let u = o; u && u !== set.root; u = u.parent) if ((u.userData.name || u.name || '').startsWith('DYN_')) return;
+    const [head, opts = ''] = n.split('~'), key = [head.split('@')[0], opts, o.material.lightMap?.uuid || '', o.castShadow, !!g.attributes.uv1].join('|');
+    if (!groups.has(key)) groups.set(key, []); groups.get(key).push(o);
+  });
+  let saved = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue; let nv = 0, ni = 0; for (const o of list) { nv += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
+    const out = {}, attrs = ATTR.filter(([k]) => list[0].geometry.attributes[k]); for (const [k, s] of attrs) out[k] = new Float32Array(nv * s); const col = new Float32Array(nv * 3), idx = new Uint32Array(ni); let a = 0, b = 0;
+    for (const o of list) {
+      const g = o.geometry, c = o.material.color, count = g.attributes.position.count; nm.getNormalMatrix(o.matrixWorld);
+      for (const [k, s] of attrs) { const t = g.attributes[k], q = out[k]; if (!t) continue; for (let i = 0; i < count; i++) { const j = (a + i) * s;
+        if (s === 3) { v.fromBufferAttribute(t, i); if (k === 'position') v.applyMatrix4(o.matrixWorld); else v.applyMatrix3(nm).normalize(); q[j] = v.x; q[j + 1] = v.y; q[j + 2] = v.z; } else { q[j] = t.getX(i); q[j + 1] = t.getY(i); } } }
+      for (let i = 0; i < count; i++) { const j = (a + i) * 3; col[j] = c.r; col[j + 1] = c.g; col[j + 2] = c.b; }
+      if (g.index) for (let i = 0; i < g.index.count; i++) idx[b++] = a + g.index.getX(i); else for (let i = 0; i < count; i++) idx[b++] = a + i;
+      a += count;
+    }
+    const g = new THREE.BufferGeometry(); for (const [k, s] of attrs) g.setAttribute(k, new THREE.BufferAttribute(out[k], s)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+    const m = cloneMaterial(list[0].material); m.color.setRGB(1, 1, 1); m.vertexColors = true; if (m.sheenColor) m.sheenColor.setRGB(0.30, 0.27, 0.24); m.name = list[0].material.name;
+    const o = new THREE.Mesh(g, m), f = list[0]; o.castShadow = f.castShadow; o.receiveShadow = f.receiveShadow; o.name = 'NC_merged'; set.root.add(o); o.matrixWorld.copy(set.root.matrixWorld);
+    o.applyMatrix4(new THREE.Matrix4().copy(set.root.matrixWorld).invert()); for (const p of list) { p.removeFromParent(); p.geometry.dispose(); } saved += list.length - 1;
+  }
+  return saved;
+}
+
+// ---------------------------------------------------------------- decals: dark, unlit and transparent, so they darken whatever light is there
+const CELL = 256, KINDS = ['blob', 'ring', 'spill', 'scuff', 'wear', 'leak', 'oil', 'tyre', 'drip', 'hand', 'soot', 'cracks', 'edge', 'prints', 'dust', 'crumbs'];
+let atlas = null; const rnd = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
+function drawAtlas() {
+  const c = document.createElement('canvas'); c.width = c.height = CELL * 4; const g = c.getContext('2d'), S = CELL;
+  const soft = (x, y, r, a, col = '10,7,5', in_ = 0) => { const q = g.createRadialGradient(x, y, in_, x, y, r); q.addColorStop(0, `rgba(${col},${a})`); q.addColorStop(0.55, `rgba(${col},${a * 0.45})`); q.addColorStop(1, `rgba(${col},0)`); g.fillStyle = q; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+  const D = {
+    blob() { soft(S / 2, S / 2, S * 0.49, 1); },
+    ring(r) { g.lineCap = 'round'; for (let i = 0; i < 26; i++) { const a = r() * 6.28; g.strokeStyle = `rgba(20,10,5,${0.2 + r() * 0.5})`; g.lineWidth = 3 + r() * 6; g.beginPath(); g.arc(S / 2, S / 2, S * (0.375 + r() * 0.02), a, a + 0.3 + r() * 1.6); g.stroke(); } soft(S / 2, S / 2, S * 0.36, 0.12); },
+    spill(r) { for (let i = 0; i < 40; i++) { const a = r() * 6.28, d = r() ** 1.4 * S * 0.3; g.fillStyle = `rgba(16,8,4,${0.10 + r() * 0.12})`; g.beginPath(); g.ellipse(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d * 0.7, 8 + r() * 34, 8 + r() * 22, r() * 3, 0, 7); g.fill(); } },
+    scuff(r) { for (let i = 0; i < 46; i++) { const x = S * (0.14 + r() * 0.6), y = S * (0.12 + r() * 0.75); g.strokeStyle = `rgba(12,9,7,${0.10 + r() * 0.35})`; g.lineWidth = 0.7 + r() * 4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 14, y + (r() - 0.5) * 12, x + 12 + r() * 46, y + (r() - 0.5) * 24); g.stroke(); } },
+    wear(r) { for (let i = 0; i < 90; i++) { const x = r() * S, y = S * (0.5 + (r() + r() - 1) * 0.36); soft(Math.min(S * 0.8, Math.max(S * 0.2, x)), y, 16 + r() * 34, 0.10, '14,9,6'); } },
+    leak(r) { for (let i = 0; i < 34; i++) { const x = S * (0.1 + r() * 0.8), l = S * (0.2 + r() ** 1.5 * 0.78), w = 2 + r() ** 2 * 18, q = g.createLinearGradient(0, 0, 0, l), a = 0.08 + r() * 0.22; q.addColorStop(0, `rgba(30,20,13,${a})`); q.addColorStop(1, 'rgba(30,20,13,0)'); g.fillStyle = q; g.fillRect(x - w / 2, 0, w, l); g.fillStyle = q; g.fillRect(x - w / 4, 0, w / 2, l); } },
+    oil(r) { for (let i = 0; i < 60; i++) { const a = r() * 6.28, d = r() * S * 0.27; g.fillStyle = `rgba(7,5,4,${0.12 + r() * 0.15})`; g.beginPath(); g.ellipse(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d * 0.8, 10 + r() * 34, 9 + r() * 26, r() * 3, 0, 7); g.fill(); } for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = S * (0.34 + r() * 0.13); g.fillStyle = 'rgba(7,5,4,.6)'; g.beginPath(); g.arc(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, 1 + r() * 4, 0, 7); g.fill(); } },
+    tyre(r) { for (let i = 0; i < 16; i++) for (const s of [-1, 1]) { g.save(); g.translate((i + 0.5 + (s > 0 ? 0.5 : 0)) * S / 16.5, S / 2 + s * S * 0.17); g.rotate(s * 0.45); g.fillStyle = `rgba(10,8,7,${0.25 + r() * 0.5})`; g.fillRect(-3.4, -S * 0.15, 6.8, S * 0.3); g.restore(); } g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.6})`; g.beginPath(); g.arc(r() * S, r() * S, 4 + r() * 22, 0, 7); g.fill(); } },
+    drip(r) { for (let i = 0; i < 60; i++) { const x = S * (0.5 + (r() + r() - 1) * 0.44), y = S * (0.5 + (r() + r() - 1) * 0.44); g.fillStyle = `rgba(12,8,6,${0.3 + r() * 0.5})`; g.beginPath(); g.ellipse(x, y, 1 + r() ** 3 * 11, 1 + r() ** 3 * 9, 0, 0, 7); g.fill(); } },
+    hand(r) { for (let i = 0; i < 70; i++) soft(S * (0.18 + r() * 0.64), S * (0.5 + (r() + r() - 1) * 0.30), 10 + r() * 34, 0.09, '18,12,8'); },
+    soot(r) { for (let i = 0; i < 40; i++) soft(S * (0.5 + (r() - 0.5) * 0.3 * (1 + i / 20)), S * (0.92 - i / 52), 26 + i * 1.5, 0.16, '8,7,6'); },
+    cracks(r) { const go = (x, y, a, n, w) => { g.strokeStyle = 'rgba(10,8,6,.75)'; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); for (let i = 0; i < n; i++) { a += (r() - 0.5) * 0.9; x += Math.cos(a) * 11; y += Math.sin(a) * 11; g.lineTo(x, y); if (r() < 0.13 && w > 0.8) { g.stroke(); go(x, y, a + (r() < 0.5 ? 0.8 : -0.8), n - i, w * 0.6); g.lineWidth = w; g.beginPath(); g.moveTo(x, y); } } g.stroke(); }; go(18, S * 0.4, 0.15, 19, 1.8); },
+    edge() { const q = g.createLinearGradient(0, 0, 0, S); q.addColorStop(0, 'rgba(8,6,5,0)'); q.addColorStop(0.55, 'rgba(8,6,5,.28)'); q.addColorStop(1, 'rgba(8,6,5,1)'); g.fillStyle = q; g.fillRect(0, 0, S, S); },
+    prints(r) { for (let i = 0; i < 5; i++) { g.save(); g.translate(S * (0.12 + i * 0.19), S * (i % 2 ? 0.36 : 0.64)); g.rotate((r() - 0.5) * 0.3); g.fillStyle = `rgba(22,15,10,${0.5 - i * 0.07})`; g.beginPath(); g.ellipse(9, 0, 15, 9, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(-14, 0, 9, 7.5, 0, 0, 7); g.fill(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,.7)'; for (let k = -6; k < 7; k++) g.fillRect(k * 4, -11, 1.7, 22); g.restore(); } },
+    dust(r) { for (let i = 0; i < 46; i++) soft(S * (0.2 + r() * 0.6), S * (0.2 + r() * 0.6), 20 + r() * 36, 0.11, '120,72,44'); },
+    crumbs(r) { for (let i = 0; i < 80; i++) { const x = S * (0.5 + (r() + r() - 1) * 0.42), y = S * (0.5 + (r() + r() - 1) * 0.42), k = 1 + r() * 3; g.fillStyle = r() < 0.4 ? 'rgba(150,104,56,.95)' : 'rgba(84,52,26,.95)'; g.fillRect(x, y, k * 1.4, k); } },
+  };
+  KINDS.forEach((k, i) => { g.save(); g.beginPath(); g.rect((i % 4) * S + 1, Math.floor(i / 4) * S + 1, S - 2, S - 2); g.clip(); g.translate((i % 4) * S, Math.floor(i / 4) * S); D[k](rnd(i * 977 + 31)); g.restore(); g.globalCompositeOperation = 'source-over'; });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+let decalMat = null;
+export function decalMaterial() {
+  if (decalMat) return decalMat; atlas = drawAtlas();
+  decalMat = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, name: 'int_decals', fog: false }); return decalMat;
+}
+// list: [kind, [x,y,z] in three metres, width, height, turn (deg about the normal), alpha, wall yaw in deg or null for floors and tables]
+export function decalMesh(list) {
+  const P = [], U = [], C = [], I = [], X = new THREE.Vector3(), Y = new THREE.Vector3(), N = new THREE.Vector3(); let k = 0;
+  for (const [kind, p, w, h, turn = 0, a = 0.6, wall = null] of list) {
+    const i = KINDS.indexOf(kind); if (i < 0) { console.warn('decal kind', kind); continue; } const t = THREE.MathUtils.degToRad(turn), c = Math.cos(t), s = Math.sin(t);
+    if (wall === null) { X.set(c, 0, -s); Y.set(s, 0, c).negate(); N.set(0, 1, 0); } else { const y = THREE.MathUtils.degToRad(wall); X.set(Math.cos(y), 0, -Math.sin(y)); Y.set(0, 1, 0); N.set(Math.sin(y), 0, Math.cos(y)); const x0 = X.clone(), y0 = Y.clone(); X.copy(x0).multiplyScalar(c).addScaledVector(y0, s); Y.copy(y0).multiplyScalar(c).addScaledVector(x0, -s); }
+    const u0 = ((i % 4) + 0.01) / 4, v1 = 1 - (Math.floor(i / 4) + 0.01) / 4, u1 = u0 + 0.245, v0 = v1 - 0.245;
+    for (const [q, r] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { P.push(p[0] + X.x * q * w / 2 + Y.x * r * h / 2 + N.x * 0.0015, p[1] + X.y * q * w / 2 + Y.y * r * h / 2 + N.y * 0.0015, p[2] + X.z * q * w / 2 + Y.z * r * h / 2 + N.z * 0.0015); U.push(q < 0 ? u0 : u1, r < 0 ? v0 : v1); C.push(1, 1, 1, a); }
+    I.push(k, k + 1, k + 2, k, k + 2, k + 3); k += 4;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); g.setIndex(I);
+  const m = new THREE.Mesh(g, decalMaterial()); m.renderOrder = 1; m.name = 'decals'; return m;
+}
+
+// ---------------------------------------------------------------- openings: a room is drawn when the eye is in it, or can look in through its door or window
+const PORT = { // axis the opening faces, plane, side the outside is on, ranges
+  bar: { a: 'x', at: -6.0, out: 1, u: [-28.8, -22.9], y: [0, 2.6] }, shop: { a: 'x', at: 6.0, out: -1, u: [-14.2, -9.8], y: [0, 3.7] },
+  flat: { a: 'x', at: -22.0, out: 1, u: [-61, -55.6], y: [0, 8.8] }, arch: { a: 'z', at: -95.0, out: 1, u: [-1.5, 1.5], y: [0, 3.6] },
+};
+const S0 = new THREE.Vector3();
+export function canSee(id, eye, inside) {
+  const p = PORT[id]; if (id === inside) return true; const u = p.a === 'x' ? 'z' : 'x', d = (eye[p.a] - p.at) * p.out; if (d < -0.1) return false; if (!inside) return true;
+  const q = PORT[inside]; if (!q) return true; const qu = q.a === 'x' ? 'z' : 'x';
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { S0[p.a] = p.at; S0[u] = p.u[0] + (p.u[1] - p.u[0]) * i / 4; S0.y = p.y[0] + (p.y[1] - p.y[0]) * j / 2; const k = (q.at - eye[q.a]) / (S0[q.a] - eye[q.a]); if (!(k > 0 && k < 1)) continue; const w = eye[qu] + (S0[qu] - eye[qu]) * k, h = eye.y + (S0.y - eye.y) * k; if (w > q.u[0] - 0.8 && w < q.u[1] + 0.8 && h > q.y[0] - 0.5 && h < q.y[1] + 0.5) return true; }
+  return false;
+}
+
+// ---------------------------------------------------------------- the city's sun shines through roofs onto anything that takes no shadow (all glass): indoors it is switched off
+const SUN = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+export function noSun(root) {
+  const seen = new Set(); root.traverse((o) => {
+    const m = o.isMesh && o.material; if (!m || !m.transparent || m.isMeshBasicMaterial || seen.has(m)) return; seen.add(m); const was = m.onBeforeCompile, key = m.customProgramCacheKey;
+    m.onBeforeCompile = function (s, r) { was.call(this, s, r); s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin).replaceAll(SUN, '#if 0'); };
+    m.customProgramCacheKey = function () { return key.call(this) + '|nosun'; }; m.needsUpdate = true;
+  });
+}
+
+// ---------------------------------------------------------------- stone of our own: name slot~own=<file>,tile=<m>[,rough=][,cw=,ch=]; cw x ch = slab size in metres, every slab cut from another part of the block
+const flat = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
+export function ownStone(m, map, name) {
+  if (!m.userData.lom) return; const k = (q, d) => +(new RegExp('[~,]' + q + '=([\\d.]+)').exec(name)?.[1] ?? d); map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  m.userData.lom = { ...m.userData.lom, tC: { value: map }, tN: { value: flat(128, 128, 255) }, tO: { value: flat(255, Math.round(k('rough', 0.16) * 255), 0) }, uTile: { value: k('tile', 1.2) }, uRough: { value: 1 }, uMetal: { value: 0 }, uMacro: { value: k('macro', 0.35) } };
+  m.defines = { ...m.defines }; delete m.defines.LOM_STOCH; delete m.defines.LOM_CELL; delete m.defines.LOM_DETAIL;
+  if (k('cw', 0)) { m.defines.LOM_CELL = ''; m.userData.lom.uCell = { value: new THREE.Vector4(k('cw', 1), k('ch', 1), 16, 16) }; } else if (!k('plain', 0)) m.defines.LOM_STOCH = '';
+  m.needsUpdate = true;
+}
+// ---------------------------------------------------------------- net curtain: thin cloth seen edge-on is denser, so folds draw themselves; its light is painted, so no sun or lamp can make it glow
+export function netCurtain(name) {
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color('#' + (/@(\w{6})/.exec(name)?.[1] || 'EDE9DE')).multiplyScalar(+(/lit=([\d.]+)/.exec(name)?.[1] || 0.2)), transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, name });
+  m.userData.net = true;
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vNn, vVv; varying vec2 vNu;').replace('#include <project_vertex>', '#include <project_vertex>\nvNn = normalMatrix * normal; vVv = -mvPosition.xyz; vNu = uv;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vNn, vVv; varying vec2 vNu;').replace('#include <opaque_fragment>', `
+      vec3 nn = normalize(vNn); float f = abs(dot(nn, normalize(vVv))), hem = smoothstep(.055, .05, vNu.y) + smoothstep(.022, .018, abs(vNu.y - .30)) * .5;
+      float d = 1. - pow(1. - .26 - .30 * clamp(hem, 0., 1.), 1. / max(f, .16));
+      float px = length(fwidth(vNu)) * 260.; vec2 w = abs(fract(vNu * 260.) - .5); d *= mix(.62 + .76 * step(.30, max(w.x, w.y)), 1., clamp(px * 2.2 - .3, 0., 1.));
+      outgoingLight *= .55 + .55 * f + .22 * nn.x; diffuseColor.a = clamp(d, 0., .93);
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'int-net'; return m;
+}

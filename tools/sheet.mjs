@@ -1,0 +1,6 @@
+// node tools/sheet.mjs <out dir> <name> <folderA> <folderB> <file,file,...>: side-by-side sheets (A left, B right), 3 rows a sheet
+import fs from 'node:fs'; import path from 'node:path'; import { launch } from './browser.mjs';
+const [out, name, A, B, list] = process.argv.slice(2), files = list.split(','), per = 3; fs.mkdirSync(out, { recursive: true });
+const { b, p } = await launch({ w: 1640, h: 1450 }); const img = (d, f) => { const q = path.join(d, f + '.jpg'); return fs.existsSync(q) ? `<img src="data:image/jpeg;base64,${fs.readFileSync(q).toString('base64')}">` : '<i>none</i>'; };
+for (let i = 0; i < files.length; i += per) { await p.setContent(`<style>body{margin:6px;background:#111;color:#fff;font:15px system-ui}div{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px}img{width:100%;display:block}b{grid-column:1/3}</style>` + files.slice(i, i + per).map((f) => `<div><b>${f}</b>${img(A, f)}${img(B, f)}</div>`).join('')); await p.waitForFunction(() => [...document.images].every((i) => i.complete)); const o = `${out}/${name}_${String(i / per + 1).padStart(2, '0')}.jpg`; await p.screenshot({ path: o, type: 'jpeg', quality: 85, fullPage: true }); console.log(o, files.slice(i, i + per).join(' ')); }
+await b.close();

@@ -1,0 +1,15 @@
+<!doctype html><style>body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js","three/addons/":"../../vendor/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three'; import * as M from '../../src/lib/materials.js'; import S,{permutations} from '../../src/scenes/_mattest.js';import {applyProbe} from '../../src/core/shading.js';
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(innerWidth,innerHeight);document.body.append(r.domElement);r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;r.toneMapping=THREE.NoToneMapping;const rt=new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:4});const qs=new THREE.Scene();const Q=(m)=>{m.frustumCulled=false;qs.add(m)};Q(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:{t:{value:rt.texture}},depthTest:false,vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position,1.);}',fragmentShader:'varying vec2 u;uniform sampler2D t;void main(){vec3 x=texture2D(t,u).rgb*.62;x=clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);gl_FragColor=vec4(pow(x,vec3(1./2.2)),1.);}'})));
+r.debug.onShaderError=(gl,p,v,f)=>{const l=gl.getShaderInfoLog(f)||gl.getShaderInfoLog(v);console.error('SHADER',l);window.err=l;};
+await M.initMaterials({renderer:r}); const i=await S.load({}); const pm=new THREE.PMREMGenerator(r),sky=new THREE.Scene();
+sky.add(new THREE.Mesh(new THREE.SphereGeometry(50,64,32),new THREE.ShaderMaterial({side:1,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 v;void main(){vec3 d=normalize(v);float w=step(.86,fract(atan(d.x,d.z)*1.6))*step(.1,d.y)*step(d.y,.55);vec3 c=mix(vec3(.80,.72,.62),vec3(.30,.38,.50),smoothstep(0.,.8,d.y))*.75;c=mix(vec3(.17,.14,.11),c,smoothstep(-.05,.03,d.y));gl_FragColor=vec4(c*(1.-.6*w),1.);}'})));
+i.scene.environment=pm.fromScene(sky,0.01).texture;i.scene.background=i.scene.environment;i.scene.backgroundBlurriness=.4;
+i.sun.castShadow=true;i.sun.shadow.mapSize.set(2048,2048);const sc=i.sun.shadow.camera;sc.left=sc.bottom=-9;sc.right=sc.top=9;sc.far=50;i.sun.shadow.normalBias=.02;
+const pr=await permutations(i.scene,i.scene.environment,applyProbe);pr.position.set(-20,0,0);i.scene.fog=new THREE.FogExp2(0xffffff,.001);i.views.perm={pos:[-17.5,1.6,3.6],yaw:0,pitch:-.1,fov:70};
+window.views=Object.keys(i.views);
+window.go=(n)=>{const v=i.views[n],c=new THREE.PerspectiveCamera(v.fov||65,innerWidth/innerHeight,.03,600);c.rotation.order='YXZ';c.position.set(...v.pos);c.rotation.set(v.pitch,v.yaw,0);const t=new THREE.Vector3(v.pos[0]-Math.sin(v.yaw)*4,0,v.pos[2]-Math.cos(v.yaw)*4);i.sun.target.position.copy(t);i.sun.position.copy(t).add(new THREE.Vector3(-12,13,14));r.setRenderTarget(rt);r.render(i.scene,c);const n_=r.info.render.calls;r.setRenderTarget(null);r.render(qs,c);return n_;};
+window.ready=1;
+</script>

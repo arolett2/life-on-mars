@@ -1,0 +1,27 @@
+// Novy Rassvet: the folded city guide they give to visitors at the lock. Two inks, two languages, numbered places.
+import { SANS, COND, text, line, disc, rr, paper, shadow, plan, tint, token, north, scaleBar, tick, far, ring, pencil } from './draw.js';
+import { dash } from './earth.js';
+const RED = '#a92c1d', INK = '#173f46', BASE = '#eee2c4', PEN = '#1f5fa8', W = 860, H = 960, L = { x: 40, y: 108, k: 5.95, r: [-37, -123, 37, 14] }, HALO = 'rgba(238,226,196,.92)';
+const BLOCKS = [[-34, -6.05, 0.2, 45.3], [6.05, 34, 0.2, 45.3], [-30, -4.7, -1.6, 0.2], [4.7, 30, -1.6, 0.2], [-13.6, 13.6, 95.1, 122], [22.1, 38, 45, 95], [-38, -22.1, 45, 95]];
+let art = null;
+export default {
+  id: 'city', w: 900, h: 1000, files: ['city'], spots() { return ['main']; },
+  at(k, x, z) { return [L.x + (x - L.r[0]) * L.k, L.y + (z - L.r[1]) * L.k]; },
+  paint(g, S) {
+    art ||= paper(W, H, BASE, { seed: 11, folds: [1 / 3, 2 / 3], cross: [0.5], stains: 1.4 }); const P = (x, z) => this.at('main', x, z);
+    g.save(); g.translate(20, 20); shadow(g, 0.6, 40, 8, 22, () => { g.fillStyle = BASE; g.fillRect(0, 0, W, H); }); g.drawImage(art, 0, 0, W, H);
+    g.fillStyle = RED; g.fillRect(24, 24, W - 48, 62); g.save(); g.translate(62, 74); g.fillStyle = BASE; g.beginPath(); g.arc(0, 0, 17, Math.PI, 0); g.fill(); for (let i = 1; i < 10; i++) { const a = Math.PI * (1 + i / 10); line(g, [[Math.cos(a) * 22, Math.sin(a) * 22], [Math.cos(a) * (i % 2 ? 31 : 38), Math.sin(a) * (i % 2 ? 31 : 38)]], BASE, 2.4); } g.restore(); text(g, 'НОВЫЙ РАССВЕТ', 112, 66, 34, BASE, { sp: 2 }); text(g, 'Novy Rassvet, a guide for visitors', W - 44, 64, 18, BASE, { a: 'right', f: SANS, w: 400 });
+    const w = 74 * L.k, h = 137 * L.k; g.save(); g.beginPath(); g.rect(L.x, L.y, w, h); g.clip(); g.fillStyle = 'rgba(23,63,70,.07)'; g.fillRect(L.x, L.y, w, h);
+    g.save(); g.beginPath(); for (const [a, b, c, d] of BLOCKS) { const [x, y] = P(a, -d); g.rect(x, y, (b - a) * L.k, (d - c) * L.k); } g.clip(); g.fillStyle = 'rgba(23,63,70,.10)'; g.fillRect(L.x, L.y, w, h); g.globalAlpha = 0.28; for (let i = -h; i < w; i += 5) line(g, [[L.x + i, L.y], [L.x + i + h, L.y + h]], INK, 0.6); g.restore();
+    g.save(); g.globalCompositeOperation = 'multiply'; const t = tint(plan(S.url('city')), 'city', (i, n, o) => { if (i > 0.02) { o[0] = 23; o[1] = 63; o[2] = 70; o[3] = Math.min(1, i * 1.1) * 245; } else if (n > 0.02) { o[0] = 169; o[1] = 74; o[2] = 40; o[3] = 14 + n * 90; } else o[3] = 0; }); if (t) g.drawImage(t, L.x, L.y, w, h); g.restore(); g.restore(); g.strokeStyle = INK; g.lineWidth = 1.2; g.strokeRect(L.x, L.y, w, h);
+    S.goals.forEach((G, i) => { if (i && S.goals[0].id === G.id) return; const Q = [S.at, ...G.way].map((p) => P(p.x, p.z)); g.globalAlpha = i ? 0.6 : 1; dash(g, Q, RED, 2.4); const [x, y] = Q[Q.length - 1]; disc(g, x, y, 13, null, RED, 2.4); g.globalAlpha = 1; });
+    const [sx, sy] = P(0, -24); g.save(); g.translate(sx + 5, sy); g.rotate(-Math.PI / 2); text(g, 'Main street  Главная улица', 0, 0, 12, INK, { a: 'center', f: SANS, w: 400, halo: HALO }); g.restore();
+    const x0 = 512; text(g, 'PLACES', x0, 132, 20, RED, { sp: 1 }); text(g, 'a tick: you have been there', W - 40, 131, 12, INK, { a: 'right', f: SANS, w: 400 }); line(g, [[x0, 140], [W - 40, 140]], INK, 0.9);
+    S.place.names.forEach(([n, x, z, o], i) => { const [a, b] = P(x, z), v = S.sights.find((q) => q.el === o.el), on = v && S.led?.sight.id === v.id; if (v && S.over === v.id) { g.fillStyle = 'rgba(31,95,168,.12)'; rr(g, x0 - 6, 150 + i * 58, W - 40 - x0 + 12, 48, 5); g.fill(); } if (v) { S.hit(g, v.id, x0 - 6, 148 + i * 58, W - 40 - x0 + 12, 54); S.hit(g, v.id, a - 15, b - 15, 30, 30); if (on) ring(g, a, b, 17, PEN, 2.2, 8); } disc(g, a, b, 10.5, RED, BASE, 1.6); text(g, String(o.el), a, b + 5, 14, BASE, { a: 'center' }); const y = 172 + i * 58; disc(g, x0 + 12, y - 5, 12, RED); text(g, String(o.el), x0 + 12, y + 0.5, 15.5, BASE, { a: 'center' }); const q = text(g, n, x0 + 34, y, 19, INK); text(g, o.ru, x0 + 34 + q + 9, y, 14, RED, { w: 400 }); text(g, o.s, x0 + 34, y + 18, 13.5, INK, { f: SANS, w: 400 }); if (v?.been) tick(g, W - 52, y - 6, 9, PEN, 2.4); if (on) pencil(g, [[x0 + 32, y + 5], [x0 + 36 + q, y + 4]], PEN, 2, 6); });
+    if (S.led) dash(g, [S.at, ...S.led.way].map((p) => P(p.x, p.z)), PEN, 2.2, 4, 6);
+    text(g, 'WHERE NOW', x0, 556, 20, RED, { sp: 1 }); line(g, [[x0, 564], [W - 40, 564]], INK, 0.9); S.goals.slice(0, 2).forEach((G, i) => { text(g, G.label, x0, 587 + i * 21, 17, INK); text(g, far(G.left), W - 40, 587 + i * 21, 17, RED, { a: 'right' }); }); if (S.led) { const y = 587 + Math.min(2, S.goals.length) * 21; text(g, S.led.label, x0, y, 17, PEN); text(g, far(S.led.left), W - 40, y, 17, PEN, { a: 'right' }); }
+    text(g, 'GOOD TO KNOW', x0, 668, 20, RED, { sp: 1 }); line(g, [[x0, 676], [W - 40, 676]], INK, 0.9); ['Lock doors: two people, always.', 'Leave your dust in the dust tray.', 'The horn at evening is only the lights.', 'The rock above you is sixty-two metres thick.', 'It has not moved. We measure it on Mondays.'].forEach((s, i) => text(g, s, x0, 700 + i * 20, 14, INK, { f: SANS, w: 400 }));
+    north(g, x0 + 16, 864, 19, INK, 'С'); scaleBar(g, x0 + 56, 872, L.k, 5, 6, INK); text(g, 'Печать: типография № 2.  Free of charge.', x0, 922, 11.5, INK, { f: SANS, w: 400 });
+    const [px, py] = P(S.at.x, S.at.z); token(g, px, py, S.at.yaw, 8, '#c08a2e'); S.pins.push(['main', px, py]); g.restore(); void COND; void rr;
+  },
+};

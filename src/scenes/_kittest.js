@@ -1,0 +1,3 @@
+import * as THREE from 'three'; import { loadSet } from '../core/set.js'; import { applyProbe } from '../core/shading.js';
+export default { async load(ctx) { const s = new THREE.Scene(), k = await loadSet(ctx.assetURL('sets/_kt.glb'), ctx); s.add(k.root); ctx.player.setColliders(k.colliders); applyProbe(k.root, await ctx.engine.captureProbe(s, { pos: [0, 1.5, 0], min: [-4, 0, -4], max: [4, 3, 4] }));
+  const m = k.markers.spawn; return { scene: s, look: { exposure: 1, auto: [-3, 3], bloom: 0.08 }, views: { a: { pos: [2.6, 1.68, 3.4], yaw: 0.5, pitch: -0.05 } }, spawns: { default: { pos: m.pos, yaw: m.yaw } }, dispose() { k.dispose(); } }; } };

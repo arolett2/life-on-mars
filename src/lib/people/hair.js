@@ -1,0 +1,52 @@
+// Hair as hairs. Every head has 700 to 2400 baked guide curves (assets/people/hair_<id>.bin, made by tools/people/groom.mjs); the graphics card draws thousands of
+// single hairs around them, straight from two small textures, without a vertex buffer of their own. How many: as many as the picture can resolve. A hair is never
+// thinner than about 0.7 of a pixel; further away there are fewer and wider ones that cover the same area, one more or one less at a time, so nothing ever jumps.
+import * as THREE from 'three';
+const PER = 24, templates = new Map(); // hairs per instance
+export const HAIR_MAX = 9000; // the most one head may use
+
+function template(K) { // PER flat ribbons with K points each
+  if (templates.has(K)) return templates.get(K); const n = PER * K * 2, a = new Float32Array(n * 3), idx = []; let o = 0;
+  for (let s = 0; s < PER; s++) for (let k = 0; k < K; k++) for (const e of [-1, 1]) { a[o++] = s; a[o++] = k; a[o++] = e; }
+  for (let s = 0; s < PER; s++) for (let k = 0; k < K - 1; k++) { const b = (s * K + k) * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+  const t = { position: new THREE.BufferAttribute(a, 3), index: new THREE.BufferAttribute(new Uint16Array(idx), 1) }; templates.set(K, t); return t;
+}
+export async function loadHair(url) {
+  const r = await fetch(url); if (!r.ok) return null; const b = await r.arrayBuffer(), hl = new DataView(b).getUint32(0, true), meta = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, hl))), { g, K } = meta; let o = 4 + hl; const pad = (x) => (x + 3) & ~3;
+  const P = new Int16Array(b, o, g * K * 3); o += pad(g * K * 6); const N = new Int8Array(b, o, g * K * 3); o += pad(g * K * 3); const C = new Uint8Array(b, o, g * 4); o += g * 4; const lash = new Uint16Array(b, o, meta.lash); o += pad(meta.lash * 2); const hw = new Uint8Array(b, o, meta.verts);
+  const pt = new Float32Array(g * K * 4), W = K + 1, nt = new Uint8Array(g * W * 4); const toLin = (x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+  for (let i = 0; i < g; i++) { let len = 0; for (let k = 0; k < K; k++) { const a = (i * K + k) * 3, t = (i * K + k) * 4; for (let c = 0; c < 3; c++) { pt[t + c] = P[a + c] * 1e-5; nt[(i * W + k) * 4 + c] = N[a + c] + 128; } if (k) len += Math.hypot(P[a] - P[a - 3], P[a + 1] - P[a - 2], P[a + 2] - P[a - 1]) * 1e-5; nt[(i * W + k) * 4 + 3] = 255; } for (let k = 0; k < K; k++) pt[(i * K + k) * 4 + 3] = len; for (let c = 0; c < 3; c++) nt[(i * W + K) * 4 + c] = Math.round(255 * Math.sqrt(toLin(C[i * 4 + c]))); nt[(i * W + K) * 4 + 3] = C[i * 4 + 3]; }
+  const tex = (d, w, type) => { const t = new THREE.DataTexture(d, w, g, THREE.RGBAFormat, type); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
+  return { meta, tP: tex(pt, K, THREE.FloatType), tN: tex(nt, W, THREE.UnsignedByteType), lash: new Uint16Array(lash), hw: new Uint8Array(hw) };
+}
+// one person's hair; `material` is a MeshStandardMaterial whose shader goes through hairVertex/hairFragment
+export function makeHairMesh(H, material, restQ) {
+  const T = template(H.meta.K), G = new THREE.InstancedBufferGeometry(); G.setAttribute('position', T.position); G.setIndex(T.index); G.instanceCount = 1; G.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.08, 0), 0.32); G.boundingBox = new THREE.Box3(new THREE.Vector3(-0.2, -0.2, -0.2), new THREE.Vector3(0.2, 0.3, 0.2));
+  const m = new THREE.Mesh(G, material); m.name = 'strands'; m.userData.part = 'strands'; m.quaternion.copy(restQ).invert(); m.castShadow = false; m.receiveShadow = true; return m;
+}
+export const hairUniforms = (H) => { const d = H.meta; return { tHp: { value: H.tP }, tHn: { value: H.tN }, uHg: { value: new THREE.Vector4(d.g, d.K, d.w * 0.0005, d.fly) }, uHr: { value: new THREE.Vector4(d.r[0] * 1e-3, d.r[1] * 1e-3, d.layer * 1e-3, d.frizz * 1e-3) }, uHw: { value: new THREE.Vector4(d.wave * 1e-3, 1, 1, d.spec) }, uHs: { value: new THREE.Vector4(0, 0, 0, 0) } }; }; // uHw: wave, how much wider than real, pixel size at one metre, gloss. uHs: sway
+// px: size of one picture point at one metre; d: distance. Returns the number of triangles.
+export function hairDetail(mesh, U, meta, d, px, share = 1) {
+  const w0 = meta.w * 1e-3, want = Math.max(w0, 0.72 * px * Math.max(0.12, d)); let n = Math.min(HAIR_MAX * share, meta.hairs * w0 / want); n = Math.max(n, 160); const inst = Math.max(1, Math.round(n / PER)); mesh.geometry.instanceCount = inst; U.uHw.value.y = Math.min(40, meta.hairs / (inst * PER)); U.uHw.value.z = px; return inst * PER * (meta.K - 1) * 2;
+}
+export const hairVertexHead = `
+  uniform highp sampler2D tHp, tHn; uniform vec4 uHg, uHr, uHw, uHs; varying vec3 vDir, vCol; varying vec4 vHq; vec3 hSide, hPos, hNor;
+  float hh(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
+  void hairPoint(){
+    int G = int(uHg.x), K = int(uHg.y), id = gl_InstanceID * ${PER} + int(position.x + .5), row = id % G; float s = float(id % 8191), fk = uHg.y - 1.;
+    float r1 = hh(s + .13), r2 = hh(s + 71.7), r3 = hh(s + 143.3), r4 = hh(s + 211.9), r5 = hh(s + 307.1), r6 = hh(s + 401.7);
+    float t = position.y / fk, tl = t * (1. - .30 * r4 * r4); vec4 g0 = texelFetch(tHp, ivec2(0, row), 0); float len = max(g0.w, 1e-4);
+    float x = clamp(tl + (r3 - .5) * uHr.x * 1.6 / len * (1. - t), 0., 1.) * fk; int i = int(min(floor(x), fk - 1.)); float f = x - float(i);
+    vec3 a = texelFetch(tHp, ivec2(i, row), 0).xyz, b = texelFetch(tHp, ivec2(i + 1, row), 0).xyz; hPos = mix(a, b, f); vec3 e0 = i > 0 ? a - texelFetch(tHp, ivec2(i - 1, row), 0).xyz : b - a; vec3 T = mix(e0, b - a, smoothstep(0., 1., f + (i > 0 ? 0. : 1.))); T = T / max(length(T), 1e-7);
+    vec3 N = mix(texelFetch(tHn, ivec2(i, row), 0).xyz, texelFetch(tHn, ivec2(i + 1, row), 0).xyz, f) * 2. - 1.; N -= T * dot(N, T); N = N / max(length(N), 1e-4); vec3 B = cross(T, N);
+    float ang = r1 * 6.2832, rad = sqrt(r2), rr = mix(uHr.x, uHr.y, smoothstep(0., 1., t)); vec2 q = vec2(cos(ang), sin(ang)) * rad;
+    float w = len * 1e3; vec3 off = B * q.x * rr + N * q.y * min(rr, uHr.z) * smoothstep(0., .25, t);
+    float ph = float(row) * 2.4; off += (B * sin(tl * len * 160. + ph) + N * .4 * sin(tl * len * 210. + ph * 1.7)) * uHw.x * smoothstep(0., .5, t);
+    off += (B * sin(tl * len * 700. + s) + N * cos(tl * len * 610. + s * 1.3)) * uHr.w * smoothstep(0., .4, t) * (.3 + r6);
+    float stray = step(r5, uHg.w); off += stray * (N * (.10 + .30 * r6) + B * (r1 - .5) * .7) * t * t * min(len, .045); // hairs that will not lie down
+    float hang = smoothstep(.35, 1., t) * smoothstep(.04, .12, len); off += uHs.xyz * hang * (.6 + .4 * r2);
+    hPos += off; hNor = N; vDir = T; vec4 c = texelFetch(tHn, ivec2(K, row), 0); vCol = c.rgb * c.rgb * (.72 + .56 * r6) * mix(vec3(1.), vec3(1.10, 1., .86), (r1 - .5) * .7);
+    float deep = q.y * .5 + .5; vHq = vec4(t, mix(deep, 1., stray), r4 - .5, stray); hSide = vec3(1. - .75 * smoothstep(.55, 1., t), stray, c.a); }`;
+export const hairProject = `
+  vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.); vDir = normalize(normalMatrix * vDir); { vec3 vd = normalize(mvPosition.xyz), sd = cross(vDir, vd); sd /= max(length(sd), 1e-3);
+    float px = uHw.z * -mvPosition.z, hw = uHg.z * mix(uHw.y, 1., hSide.y) * hSide.x; hw = max(hw, px * mix(.30, .22, hSide.y)); mvPosition.xyz += sd * position.z * hw; } gl_Position = projectionMatrix * mvPosition;`;

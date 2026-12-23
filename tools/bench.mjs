@@ -1,0 +1,11 @@
+// node tools/bench.mjs [scene,scene] [--w 2560 --h 1440] [--quality high] [--n 40]: time per frame for every view, on the real graphics chip, waiting for the chip to finish each frame.
+import { open, args } from './browser.mjs';
+const a = args(), W = +(a.w || 2560), H = +(a.h || 1440), N = +(a.n || 40), out = {};
+for (const scene of (a._[0] || 'earth,ship,mars,city').split(',')) {
+  const t0 = Date.now(), B = await open({ w: W, h: H, query: `scene=${scene}&quality=${a.quality || 'high'}&${a.q || ''}`, unlocked: true });
+  try { const load = ((Date.now() - t0) / 1000).toFixed(1); const r = await B.p.evaluate(async (N) => { const g = window.__g, e = g.engine, gl = e.renderer.getContext(), px = new Uint8Array(4), res = {}; const done = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+      const D = gl.getExtension('WEBGL_debug_renderer_info'); res._gpu = D && gl.getParameter(D.UNMASKED_RENDERER_WEBGL); res._size = e.W + 'x' + e.H;
+      for (const v of Object.keys(g.inst.views)) { try { g.view(v); for (let i = 0; i < 12; i++) { g.draw(); done(); } const ts = [], cpu = []; let info; for (let i = 0; i < N; i++) { const t = performance.now(); g.inst.update?.(1 / 60, 1 + i / 60); info = g.draw(); const c = performance.now(); done(); ts.push(performance.now() - t); cpu.push(c - t); if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0)); } ts.sort((x, y) => x - y); cpu.sort((x, y) => x - y); res[v] = { ms: +ts[N >> 1].toFixed(1), p95: +ts[Math.floor(N * .95)].toFixed(1), cpu: +cpu[N >> 1].toFixed(1), calls: info.calls, mtris: +(info.tris / 1e6).toFixed(2) }; } catch (x) { res[v] = { error: String(x).slice(0, 160) }; } } return res; }, N);
+    if (!out.gpu) { out.gpu = r._gpu; out.size = r._size; console.log(r._gpu, r._size); } delete r._gpu; delete r._size; out[scene] = r; console.log(`\n${scene}  (loaded in ${load} s)`); for (const [k, v] of Object.entries(r)) console.log(' ', k.padEnd(18), v.error || `${String(v.ms).padStart(6)} ms  ${String(Math.round(1000 / v.ms)).padStart(4)} fps   p95 ${String(v.p95).padStart(5)}   cpu ${String(v.cpu).padStart(5)}   ${String(v.calls).padStart(4)} calls  ${v.mtris}M`); }
+  finally { await B.close(); } }
+if (a.json) (await import('node:fs')).writeFileSync(a.json, JSON.stringify(out, null, 1)); process.exit(0);

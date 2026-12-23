@@ -1,0 +1,5 @@
+#!/bin/bash
+# tools/slot <cmd>: queue for heavy jobs, five at a time. LOM_SLOT=gpu gives the one-at-a-time queue for anything that measures speed.
+n=5; q=${LOM_SLOT:-job}; [ "$q" = gpu ] && n=1; d=${TMPDIR:-/tmp}/lom_slots; mkdir -p "$d"
+if command -v flock >/dev/null; then while true; do for i in $(seq $n); do exec 9>"$d/$q$i"; if flock -n 9; then nice -n 5 "$@"; exit $?; fi; done; sleep 1; done; fi
+while true; do for i in $(seq $n); do lockf -s -t 0 "$d/$q$i" nice -n 5 "$@"; r=$?; [ $r -ne 75 ] && exit $r; done; sleep 1; done # 75: slot taken

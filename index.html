@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Life on Mars</title>
+<link rel="icon" href="data:,">
+<meta name="claude:search" content="Life on Mars, a first-person 3D exploration game for a desktop browser. The space race never ended: fly as a pilot from an Earth spaceport to Mars, walk the surface, drive a rover, explore the Soviet lava-tube city Novy Rassvet inside and out, decide who gets a sealed package, and fly home.">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script></head>
+<body><canvas id="gl"></canvas><div id="ui"></div><div id="fps"></div>
+<div id="load" class="on"><span>Loading</span><b><i></i></b></div>
+<section id="menu"><div class="panel">
+<h1>Life on Mars</h1><p class="lead">2026. The space race never ended. You fly the regular run from Earth to Mars, and this time someone has given you something to carry.</p>
+<p><button id="resume" hidden>Resume</button> <button id="cont" hidden>Continue</button> <button id="go">Start the trip</button></p><p style="opacity:.55;font-size:13px;margin:-4px 0 10px">Playtest 8, 23 December</p>
+<div class="cols"><div><h2>Controls</h2><dl><dt>W A S D</dt><dd>Walk, float, drive</dd><dt>Mouse</dt><dd>Look</dd><dt>E</dt><dd>Use, talk</dd><dt>Shift</dt><dd>Run. Keep going and you get faster. Tapping W twice does the same</dd><dt>Space, C</dt><dd>Up, down</dd><dt>F</dt><dd>Lamp</dd><dt>M</dt><dd>Map</dd><dt>Tab</dt><dd>Where was I going, and how?</dd><dt>Esc</dt><dd>Pause</dd></dl></div>
+<div><h2>Picture</h2><p class="seg"><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button><button data-q="ultra">Ultra</button></p>
+<label for="sens">Mouse speed</label><input id="sens" type="range" min="0.3" max="2.5" step="0.05"><label for="vol">Volume</label><input id="vol" type="range" min="0" max="1" step="0.02"><label for="volm">Music</label><input id="volm" type="range" min="0" max="1" step="0.02"><p><button id="fs">Full screen</button> <label class="ck"><input id="outside" type="checkbox" checked> Show the launch from outside</label> <label class="ck"><input id="showfps" type="checkbox"> Show frame rate (P)</label></p></div>
+<div><h2>Compass and small map</h2><p class="seg"><button data-strip="off">Off</button><button data-strip="quiet">Quiet</button><button data-strip="always">Always</button></p><h2>Go straight to</h2><p class="seg"><button data-goto="earth">Earth</button><button data-goto="ship">Ship</button><button data-goto="mars">Mars</button><button data-goto="city">City</button></p></div></div>
+<p><a href="credits.html">Credits and licences</a></p>
+</div></section>
+<script type="module" src="src/core/main.js"></script></body></html>

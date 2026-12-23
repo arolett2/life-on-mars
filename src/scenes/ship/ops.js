@@ -66,7 +66,7 @@ export function createOps({ ctx, S, set, scene, screens }) {
   const fx = {
     inv() { sfx('relay', { pos: ctl.inv.pos }); after(0.25, () => { sfx('relay', { vol: 0.6 }); }); tween(1.3, (k) => { S.bus2 = Math.max(S.bus2, k); }); },
     light(c) { st.light = c.up; sfx('relay', { vol: 0.4, pos: c.pos }); const a = st.lk, b = st.light ? 1 : 0.16; tween(0.7, (k) => { st.lk = a + (b - a) * (st.light && k > 0.18 && k < 0.3 ? 0.1 : k); }); if (!P.on && said('light') < 2) mg(st.light ? T.SAID.light.on : T.SAID.light.off, 2.5); },
-    test() { S.test = 1; sfx('alarm_caution', { vol: 0.25 }); after(1.7, () => { S.test = 0; sfx('relay', { vol: 0.5 }); }); },
+    test() { S.test = 1; sfx('alarm_caution', { vol: 0.25, loop: false }); after(1.7, () => { S.test = 0; sfx('relay', { vol: 0.5 }); }); },
     fan(c) { st.fan = c.up; c.to = c.up ? -120 : 0; sfx('switch_5', { vol: 0.5, pos: c.pos }); },
     press() { sfx('hatch_close', { pos: [0, 1.2, 0.1], vol: 0.8 }); after(0.7, () => sfx('suit_pressurise', { vol: 0.35 })); S.cabinP = 0.79; tween(6, (k) => { S.cabinP = 0.79 + 0.055 * (1 - (1 - k) ** 2); }); engine.shake(0.15); },
     air(c) { c.to = -150; sfx('regulator', { vol: 0.8 }); after(0.5, () => sfx('breath_in', { vol: 0.35 })); after(1.9, () => sfx('breath_out', { vol: 0.35 })); S.air = 1; },

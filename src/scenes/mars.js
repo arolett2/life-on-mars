@@ -5,6 +5,7 @@ import { loadSet } from '../core/set.js';
 import { createLight, createDevils, createGlows, createShadowProxies } from './mars/light.js';
 import { createTerrain } from './mars/terrain.js';
 import { createRocks } from './mars/rocks.js';
+import { createHalcyon } from './mars/halcyon.js';
 import { createTracks } from './mars/tracks.js';
 import { createIce } from './mars/jobs/ice.js';
 import { createSurvey, PATH } from './mars/jobs/survey.js';
@@ -48,7 +49,7 @@ export default { id: 'mars', async load(ctx, progress) {
   const burnM = makeDecal(burn, { wear: 0.25, rough: 0.92 }); PADS.forEach(([x, z, r], i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2.0, r * 2.0), burnM); m.rotation.set(-Math.PI / 2, 0, i * 1.7); m.position.set(x, 0.112, z); m.receiveShadow = true; m.renderOrder = 1; scene.add(m);
     const mk = plate(r * 1.25, r * 1.25, 768, 768, (g, W) => { g.strokeStyle = 'rgba(222,212,190,.85)'; g.lineWidth = 16; g.beginPath(); g.arc(W / 2, W / 2, W * 0.45, 0, 7); g.stroke(); g.beginPath(); g.arc(W / 2, W / 2, W * 0.20, 0, 7); g.stroke(); for (let k = 0; k < 4; k++) { g.save(); g.translate(W / 2, W / 2); g.rotate(k * Math.PI / 2); g.fillStyle = 'rgba(222,212,190,.85)'; g.fillRect(-8, W * 0.3, 16, W * 0.15); g.restore(); } g.font = `700 90px ${FONT}`; g.textAlign = 'center'; g.fillStyle = 'rgba(222,212,190,.85)'; g.fillText(String(i + 1), W / 2, W * 0.86); }, { wear: 0.62, rough: 0.9 }); mk.rotation.x = -Math.PI / 2; mk.rotation.z = -0.4; mk.position.set(x, 0.107, z); scene.add(mk); });
   // ---- domes of Halcyon, far to the east, catching the low sun
-  const dm = new THREE.MeshStandardMaterial({ color: 0xb9c4c8, roughness: 0.22, metalness: 0.75 }), domes = new THREE.Group(); [[0, 0, 90], [150, 60, 62], [-140, 40, 70], [260, -60, 46], [-250, -30, 40], [70, -150, 55], [-60, 190, 34]].forEach(([x, z, r]) => { const d = new THREE.Mesh(new THREE.SphereGeometry(r, 40, 14, 0, 6.2832, 0, 1.35), dm); d.position.set(4350 + x, 0, -640 + z); d.position.y = T.base(d.position.x, d.position.z) - r * 0.24 - 4; domes.add(d); const t = new THREE.Mesh(new THREE.CylinderGeometry(3, 5, r * 1.7, 8), dm); t.position.copy(d.position); t.position.x += r * 1.2; domes.add(t); }); scene.add(domes);
+  const halcyon = createHalcyon(T), domes = halcyon.group; scene.add(domes);
   // ---- route poles
   const road = T.meta.road, poleG = new THREE.CylinderGeometry(0.035, 0.045, 2.3, 10), capG = new THREE.BoxGeometry(0.1, 0.2, 0.1), flagP = []; let acc = 0; for (let i = 1; i < road.length - 8; i++) { const [ax, az] = road[i - 1], [bx, bz] = road[i], l = Math.hypot(bx - ax, bz - az); acc += l; if (acc > 24) { acc = 0; const dx = (bx - ax) / l, dz = (bz - az) / l; for (const s of [-1, 1]) flagP.push([bx + dz * s * 3.9, bz - dx * s * 3.9, s]); } }
   await ctx.mats.preload(['metal_painted@B7B2A6~dust=.5,wear=.6']); const poles = new THREE.InstancedMesh(poleG, ctx.mats.getMat('metal_painted@B7B2A6~dust=.5,wear=.6'), flagP.length), bands = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.047, 0.047, 0.32, 10), ctx.mats.getMat('metal_painted@B4431F~dust=.35,wear=.4'), flagP.length), caps = new THREE.InstancedMesh(capG, ctx.mats.getMat('emissive@FFB45A~e=5'), flagP.length), m4 = new THREE.Matrix4();
@@ -77,7 +78,7 @@ export default { id: 'mars', async load(ctx, progress) {
   const wk0 = [60, 3.2, -345], glows = createGlows([
     { pos: [wk0[0] + 26, wk0[1] + 42.6, wk0[2] - 46], size: 17, color: [1.0, 0.80, 0.52], mode: 2 }, { pos: [wk0[0] + 26, wk0[1] + 61.5, wk0[2] - 46], size: 8, color: [1.0, 0.16, 0.07], mode: 1 },
     ...[[-30, 9.5, 34], [4, 22, 76], [96, 18, 84], [-58, 20, 62]].map(([x, y, n], i) => ({ pos: [wk0[0] + x, wk0[1] + y, wk0[2] - n], size: 5, color: [1.0, 0.2, 0.08], mode: 1, phase: 0.23 * i + 0.3 })), ...[[14, 4.4, 26], [-14, 4.4, 24], [70, 4.4, 30]].map(([x, y, n]) => ({ pos: [wk0[0] + x, wk0[1] + y, wk0[2] - n], size: 11, color: [0.75, 0.55, 0.32] })),
-    ...domes.children.filter((_, i) => i % 2 === 1).slice(0, 5).map((d, i) => ({ pos: [d.position.x, d.position.y + 60, d.position.z], size: 26, color: [0.55, 0.75, 1.0], mode: i % 2, phase: i * 0.31 })),
+    ...halcyon.lamps.slice(0, 5).map((pos, i) => ({ pos, size: 22, color: [0.55, 0.75, 1.0], mode: i % 2, phase: i * 0.31 })),
     ...flagP.map(([x, z]) => ({ pos: [x, T.heightAt(x, z) + 2.18, z], size: 0.8, color: [0.55, 0.32, 0.12] }))], light); scene.add(glows.mesh);
 
   // fittings too small to see from far away are not drawn from far away

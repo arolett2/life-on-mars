@@ -198,7 +198,7 @@ export class Engine {
     // camera shake, applied only while drawing
     const q0 = cam.quaternion.clone();
     if (this.shakeAmt > 1e-4) {
-      const s = this.shakeAmt, f = (a, b) => Math.sin(t * a + b) * 0.5 + Math.sin(t * a * 1.73 + b * 2.1) * 0.3 + Math.sin(t * a * 3.1 + b) * 0.2;
+      const s = this.shakeAmt * (L.shake ?? 1), f = (a, b) => Math.sin(t * a + b) * 0.5 + Math.sin(t * a * 1.73 + b * 2.1) * 0.3 + Math.sin(t * a * 3.1 + b) * 0.2;
       cam.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(f(41, 1) * s * 0.02, f(37, 4) * s * 0.02, f(29, 2) * s * 0.025)));
       this.shakeAmt *= Math.exp(-dt * 5);
     }

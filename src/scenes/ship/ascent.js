@@ -50,15 +50,15 @@ export const KEYS = { KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRigh
 const SPOT = { port: { at: [-0.63, 0.18, -0.88], yaw: 1.86, pitch: 0 }, star: { at: [0.62, 0.16, -0.78], yaw: -1.35, pitch: 0.02 }, panel: { at: [-0.16, 0.0, -0.46], yaw: 0.45, pitch: -0.12 } }, REST = { yaw: 0.16, pitch: 0.13 };
 export function createLean() {
   const at = new THREE.Vector3(), to = new THREE.Vector3(), up = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), X = new THREE.Vector3(), Y = new THREE.Vector3();
-  let spot = null, home = null, lead = '', key = null, held = 0, own = false, used = false, roll = 0, since = 99, last = null, peer = 0; // lead: the eyes are being turned 'to' the spot or 'back' home; own: the player has moved them himself
+  let spot = null, home = null, lead = '', key = null, held = 0, own = false, used = false, roll = 0, since = 99, last = null, peer = 0, byHand = 0; const bent = [0, 0]; // lead: the eyes are being turned 'to' the spot or 'back' home; own: the player has moved them himself
   const steer = (P, a, k) => { P.yaw += (a.yaw - P.yaw) * k; P.pitch += (a.pitch - P.pitch) * k; return Math.abs(P.yaw - a.yaw) + Math.abs(P.pitch - a.pitch) < 0.01; };
   // where to look from the port window: a little below the horizon wherever that is. The tower side on the pad, forward along the coast later, down over the curve of the Earth at the end
   const aim = (S) => { const want = lerp(-0.27, -0.12, smooth(S.alt, 0.6, 9)); let best = 1e9, by = 1.86, bp = 0; for (let y = 1.1; y < 1.9; y += 0.04) for (let p = -0.08; p < 0.5; p += 0.04) { const el = Math.asin(clamp(-Math.sin(y) * Math.cos(p) * up.x + Math.sin(p) * up.y - Math.cos(y) * Math.cos(p) * up.z, -1, 1)), c = Math.abs(el - want) * 3 + Math.abs(p) * 0.8 + Math.abs(y - 1.6) * 0.4; if (c < best) { best = c; by = y; bp = p; } } SPOT.port.yaw = by; SPOT.port.pitch = bp; };
   return { at, get used() { return used; }, get since() { return since; }, // since: seconds since the player last moved the eyes himself
     // to the port window for a few seconds without a key: soft, the first look after sitting down; else the first picture after a cut back into the seat. The mouse or a key takes over at any time
     glance(sec, P, S, soft = false) { q.setFromEuler(e.set(S.pitch, S.yaw, S.roll, 'YXZ')).invert(); up.set(0, 1, 0).applyQuaternion(q); aim(S); held = sec; own = false; lead = 'to'; spot = SPOT.port; home = soft === true ? { yaw: P.yaw, pitch: P.pitch } : { ...REST }; if (!soft) { at.fromArray(spot.at); P.yaw = spot.yaw; P.pitch = spot.pitch; roll = null; } last = [P.yaw, P.pitch]; },
-    // the last hundred metres of a landing: forward and up over the sill, head down, to see the ground. The view stays free: only the change is added to where the player looks
-    peer(k, P) { k = k * k * (3 - 2 * k); if (k !== peer) { const d = (k - peer) * 0.17; P.pitch -= d; if (last) last[1] -= d; peer = k; } },
+    // the last hundred metres of a landing: a little forward and up, head down, so that the ground beyond the sill and the screen on the shelf, with height and sinking speed, are in one look. By hand nearer to that screen: it shows the pad. The view stays free: only the change is added to where the player looks
+    peer(k, P, fly = 0, dt = 0) { k = k * k * (3 - 2 * k); const h = byHand + ((k > 0 ? fly : 0) - byHand) * (1 - Math.exp(-dt * 1.6)), dn = (k * lerp(0.15, 0.30, h)) - bent[0], dy = k * lerp(0.16, 0.30, h) - bent[1]; if (Math.abs(dn) + Math.abs(dy) > 1e-6) { P.pitch -= dn; P.yaw += dy; if (last) { last[1] -= dn; last[0] += dy; } bent[0] += dn; bent[1] += dy; } peer = k; byHand = h; },
     // S: the ship's attitude, to know where the horizon is
     update(dt, input, g, off, P, S) {
       const dx = input.enabled ? input.mouse.dx * input.sens : 0, dy = input.enabled ? input.mouse.dy * input.sens : 0, hand = !!last && Math.abs(P.yaw - last[0]) + Math.abs(P.pitch - last[1]) > 1e-4; since = hand ? 0 : since + dt;
@@ -70,10 +70,10 @@ export function createLean() {
       else if (held > 0) { held -= dt; if (own) held = Math.abs(P.yaw - spot.yaw) < 0.95 ? Math.max(held, 0.4) : Math.min(held, 0.4); if (held <= 0) { held = 0; spot = null; lead = own ? '' : 'back'; } } // whoever goes on looking out of the window stays there
       key = now; if (off) { spot = null; lead = ''; held = 0; } if (!spot && lead !== 'back') home = null;
       if (lead === 'to' && spot === SPOT.port) aim(S); if (lead === 'to') steer(P, spot, 1 - Math.exp(-dt * 3.4)); else if (lead === 'back' && (!home || steer(P, home, 1 - Math.exp(-dt * 2.4)))) { lead = ''; home = null; }
-      if (spot) to.fromArray(spot.at).multiplyScalar(1 - 0.35 * smooth(g, 2.2, 3.4)); else to.set(-0.10, 0.27, -0.66).multiplyScalar(peer); at.lerp(to, 1 - Math.exp(-dt * (spot ? 3.6 : 2.6))); if (at.length() < 1e-4) at.set(0, 0, 0); // at three g nobody leans far
+      if (spot) to.fromArray(spot.at).multiplyScalar(1 - 0.35 * smooth(g, 2.2, 3.4)); else to.set(lerp(-0.02, -0.12, byHand), lerp(0.23, 0.20, byHand), lerp(-0.42, -0.46, byHand)).multiplyScalar(peer); at.lerp(to, 1 - Math.exp(-dt * (spot ? 3.6 : 2.6))); if (at.length() < 1e-4) at.set(0, 0, 0); // at three g nobody leans far
       // where the world's up is, seen along the line of sight
       q.setFromEuler(e.set(S.pitch, S.yaw, S.roll, 'YXZ')).invert(); up.set(0, 1, 0).applyQuaternion(q); q.setFromEuler(e.set(P.pitch, P.yaw, 0, 'YXZ')); X.set(1, 0, 0).applyQuaternion(q); Y.set(0, 1, 0).applyQuaternion(q);
       const a = up.dot(X), b = up.dot(Y), flat = Math.hypot(a, b), w = off ? 0 : smooth(Math.abs(P.yaw), 0.55, 1.15) * smooth(at.length(), 0.25, 0.95) * smooth(flat, 0.15, 0.5), tip = flat > 1e-3 ? clamp(-Math.atan2(a, b), -1.6, 1.6) * 0.88 * w : 0;
       roll = roll === null ? tip : roll + (tip - roll) * (1 - Math.exp(-dt * 5)); if (Math.abs(roll) < 1e-4) roll = 0; P.roll = roll; last = [P.yaw, P.pitch]; return at;
-    }, reset(P) { at.set(0, 0, 0); spot = home = key = last = null; lead = ''; held = 0; own = false; roll = peer = 0; since = 99; if (P) P.roll = 0; } };
+    }, reset(P) { at.set(0, 0, 0); spot = home = key = last = null; lead = ''; held = 0; own = false; roll = peer = byHand = bent[0] = bent[1] = 0; since = 99; if (P) P.roll = 0; } };
 }

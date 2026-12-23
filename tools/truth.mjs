@@ -1,0 +1,86 @@
+// Does everybody tell the truth? Plays thousands of random trips through the real story code, without a browser: talks to people in any order, walks off in the middle of a sentence,
+// closes the page and continues, refuses, gives back, breaks seals, jumps ahead by the menu. A second set of books (the ledger, kept from what the player did, not from the story's flags)
+// knows where the case is, who has seen it and who has been met; every sentence and every goal line that says something about the world is held against it.
+// node tools/truth.mjs [trips] [--seed n] [--all]      about five seconds for 3000 trips; exit code 1 if anybody says something untrue
+import { story as S0 } from '../src/lib/story.js'; import { objectiveFor } from '../src/lib/story/nodes.js'; import { matters, news } from '../src/lib/story/matters.js'; import { PLACES } from '../src/lib/places.js';
+const A = process.argv.slice(2), N = +(A.find((x) => /^\d+$/.test(x) && A[A.indexOf(x) - 1] !== '--seed') || 3000), all = A.includes('--all'); let seed = +(A[A.indexOf('--seed') + 1] || 0) || 11, seed0 = seed;
+const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647, any = (l) => l[Math.floor(R() * l.length)], Story = S0.constructor;
+globalThis.addEventListener = () => {}; globalThis.document = { getElementById: () => null, body: { classList: { contains: () => true } }, pointerLockElement: 1 }; const si = globalThis.setInterval; globalThis.setInterval = () => 0;
+class Vector3 { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } setFromMatrixPosition() { return this; } clone() { return new Vector3(this.x, this.y, this.z); } }
+
+// ---- the ledger
+let L, st, mem, ctx, tail = [], place; const bad = new Map(), note = (what, line) => { const k = what + ' || ' + line; if (!bad.has(k)) bad.set(k, { n: 0, how: tail.slice(-14).join(' > ') }); bad.get(k).n++; };
+const fresh = () => ({ at: 'desk', open: false, openAt: '', met: {}, said: {}, teo: '', asked: { vera: false, whitlock: false }, heard: false, carried: false, decided: '', back: false, home: false, crackedTeo: false, trip: 0, ended: false, veraKey: false });
+const where = { bag: 'in the bag', table: 'on the table aboard', desk: 'on Teo\'s desk', locker: 'in the locker on Earth', vera: 'with Vera', whitlock: 'with Whitlock', pa: 'in the archive after the broadcast' };
+// what is said: [pattern, what has to be so, why]
+const held = () => L.at === 'bag', aboard = () => L.at === 'bag' || L.at === 'table', out = () => ['vera', 'whitlock', 'pa'].includes(L.at);
+const CLAIMS = [
+  [/case on the table in Perihelion|on the table in Perihelion again|lies on the table|still on the table|table to itself/, () => L.at === 'table', 'the case is on the ship\'s table'], [/A note says: yours, I think|Teo sent this up/, () => !L.carried, 'you did not carry it aboard'], [/under its strap, where you left it|strapped it to my table/, () => L.carried, 'you put it there'], [/table to itself the whole way/, () => !L.carried, 'it was never picked up'], [/you put it back on the table yourself/, () => L.carried && L.at === 'table', 'it was picked up and put back'],
+  [/in locker fourteen, at home on Earth/, () => L.at === 'locker', 'it is in the locker'], [/you left on Earth/, () => L.at === 'locker' || L.at === 'desk', 'it is on Earth'], [/has something for you to sign|It's still here\. So is the pen|There is one extra\. It was in locker/, () => L.at === 'desk', 'it is on his desk'],
+  [/^The case is for somebody in|^Give the case to|asked about the case|Ask Lida who the case is for|would give the case a number|would put the case in a drawer|whose case it is|a thought about the case|know more about the case|still carrying it|That's a handsome case|It is still on your arm|Where did you get that|Show me that\. Hinges|And put that case under|What is that you are carrying|Still have it\?|So\. Where have you put it|What was in it|And locker fourteen\?/, held, 'you have it with you'],
+  [/You have nothing to deliver/, () => !held(), 'you have nothing with you'], [/It's still aboard/, aboard, 'it is on the ship'], [/Nothing on the manifest this time/, () => !aboard() && !out(), 'it is not on the ship'],
+  [/case is on a shelf in the archive|The reel has a number now/, () => L.at === 'vera', 'Vera has it'], [/in the consul's drawer|has the case in his drawer|It's in the drawer/, () => L.at === 'whitlock', 'Whitlock has it'], [/tape has been heard by everybody/, () => L.at === 'pa', 'it was broadcast'], [/case is going home with you/, held, 'you have it with you'],
+  [/Both seals are whole|Both seals whole|hand them over whole|One red seal, one blue\.$|Red seal, that is us\. Blue seal, that is them|One red seal, one blue\. Bring|Look how well it shuts\.$/, (s) => /Look how/.test(s) || !L.open, 'the seals are whole'], [/both broken|Red seal, broken|You broke the seals|You opened it\.|opened a letter|I see the seals are gone|Not any more\. You used|seals, various|Both seals\. It is not yet six/, () => L.open, 'the seals are broken'],
+  [/In my reading room\.$/, () => L.openAt === 'archive', 'they were broken in the archive'], [/Not here\. I would have heard/, () => L.openAt !== 'archive', 'they were not broken in the archive'], [/seals were whole when you came in/, () => /city|archive/.test(L.openAt), 'they were broken in the city'], [/seals were broken before you came/, () => /ship|earth/.test(L.openAt), 'they were broken before the city'],
+  [/I see the seals are gone/, () => aboard() && !L.crackedTeo, 'she can see the case, and Teo has not'], [/He says you said later/, () => L.teo === 'later', 'you said later'], [/he un-signed you/, () => L.teo === 'back', 'you gave it back'], [/You walked straight past him/, () => L.teo === '', 'you never spoke to Teo'], [/He says he was in the middle of a sentence/, () => L.teo === 'half', 'you walked off while he spoke'],
+  [/has also asked about the case|has asked about it too|has asked about the case/, (s) => /Whitlock/.test(s) ? L.asked.whitlock : L.asked.vera, 'he or she has asked'], [/^Two people did|Both of them had a point|They do, those two/, () => L.pitch?.vera && L.pitch?.whitlock, 'both have told you what they want'],
+  [/Nobody I met could say whose/, () => !(L.pitch?.vera && L.pitch?.whitlock), 'nobody claimed it'], [/Nothing here to play it on/, () => place !== 'ship', 'there is no machine here'], [/Raz\. One\. Dva|You have heard it, then|There he is\. Turn it up/, () => L.heard, 'you have heard the tape'], [/And then you did not play it/, () => !L.heard, 'you have not heard it'],
+  [/I was on the ladder with my arms full/, () => !L.veraKey, 'she had no warning'], [/I found the key/, () => L.veraKey, 'she went for the key'], [/Teo is at his desk\. He likes to count/, () => L.home, 'you are home'], [/^Perihelion is waiting on the pad/, () => place === 'earth' && !L.home, 'she stands on the pad'], [/^Home\. Or the 06:10/, () => L.home && L.ended, 'the trip is over'],
+  [/Vera Sokolova has a card without|in the city, has a card without/, () => L.said['drawer nineteen'], 'she has told you about the card'], [/lent you the rover/, () => L.met.anton, 'Anton lent it'],
+];
+// who has given a name does not give it again
+const ONCE = [/Daniel Whitlock\. I'm the United States/, /Vera Antonovna Sokolova\. You may/, /^Orlova, water works/, /^Papers\. Helmet off/, /^Lark\. You're early/, /^Perihelion\. You have still got/, /^The rover by the road is mine/, /Belt|^Day three\. This is/, /^Hands\.$/];
+function check(text, kind) {
+  if (!text) return; for (const [re, so, why] of CLAIMS) if (re.test(text) && !so(text)) note(`${kind} but not true that ${why}; the case is ${where[L.at]}${L.open ? ', open' : ''}`, text); if (/undefined|null|NaN/.test(text)) note('broken text', text);
+  if (kind !== 'goal') { for (const re of ONCE) if (re.test(text)) { if (L.said[re]) note('said twice in one game', text); L.now = re; } if (/drawer nineteen/i.test(text)) L.said['drawer nineteen'] = 1; }
+}
+const flagAt = (f = st.flags) => (f['case.have'] ? 'bag' : f['case.aboard'] ? 'table' : f.decision && f.decision !== 'keep' ? f.decision : f['case.locker'] ? 'locker' : 'desk');
+function goals() { const f = st.flags, o = objectiveFor(f, st.place), m = matters(f, st.place); check(o, 'goal'); m.forEach((x) => { check(x.text, 'goal'); for (const g of x.goals) if (!PLACES[st.place]?.goals[g]) note('goal without a place', g); }); if (o == null || (o === '' && !L.ended)) note('no goal line', st.place); if (st.place === 'city') Object.values(news(f)).forEach((x) => check(x.hail, 'hail'));
+  if (flagAt() !== L.at) note('the flags and the books disagree', `flags ${flagAt()}, books ${L.at}`); if (!!f['case.open'] !== L.open) note('the flags and the books disagree', 'open'); }
+// what the player's answers do to the world
+const DEED = [[/^Where do I sign|^Give me the pen|^Give it here|^I'll take it\.$|^Take it along/, () => { L.at = 'bag'; L.carried = true; if (/earth/.test(place)) { L.teo = 'signed'; L.decided = ''; if (L.home) L.ended = false; } if (L.home) L.decided = 'keep'; }], [/^Take the case back, Teo/, () => { L.at = 'desk'; L.teo = 'back'; }], [/^Later\.$/, () => { L.teo = 'later'; }], [/^Leave it on the table\.$/, () => { L.at = 'table'; L.decided = ''; }],
+  [/^Break (the|both) seals\.$/, () => { L.open = true; L.openAt = L.with === 'tape_deck' && place === 'city' ? 'archive' : place; }], [/^I'm sure\. Take it/, () => { L.at = L.decided = 'whitlock'; }], [/^Write the number/, () => { L.at = L.decided = 'vera'; if (!L.open) { L.open = true; L.openAt = 'archive'; } }], [/^Throw the switch/, () => { L.veraKey = !!st.flags['met.vera']; L.at = L.decided = 'pa'; L.heard = true; if (!L.open) { L.open = true; L.openAt = 'archive'; } }],
+  [/^(Two people did|Nobody I met could say whose it was|It got heavier|I never found out whose it was)\.$/, () => { if (L.home && /teo|epilogue/.test(L.with)) L.at = 'locker'; }], [/^I'm keeping it/, () => { L.decided = 'keep'; if (L.at === 'table') { L.at = 'bag'; L.carried = true; } }]];
+
+// ---- a player without a picture
+let clock = 0, offAt = 0, count = 0, reply = null;
+function newPage() { // a page load: everything that is not saved is forgotten
+  st = new Story(); ctx = { THREE: { Vector3 }, test: true, player: { pos: new Vector3(), mode: 'walk', speedScale: 1 }, engine: { camera: {} }, input: { rawPressed: () => false, pressed: () => false }, store: { get: (k, d) => (mem[k] === undefined ? d : JSON.parse(mem[k])), set: (k, v) => { mem[k] = v === undefined ? undefined : JSON.stringify(v); } }, instance: {},
+    ui: { choosing: null, objective() {}, prompt() {}, hint() {}, title() {}, fade() {}, document: () => Promise.resolve(), subtitle(who, x, sec) { if (x && !(sec > 300)) { if (L.now) L.said[L.now] = 1; L.now = null; count++; check(x, 'said'); tail.push(x.slice(0, 40)); } }, choice(l) { this.choosing = l; return new Promise((res) => { reply = (i) => { this.choosing = null; reply = null; res(i); }; this._choose = reply; }); } },
+    goto(id, o) { arrive(id, o); } }; st.init(ctx); ctx.store.set('scene', place); st.place = place; st.inst = ctx.instance; }
+function arrive(id, o = {}) { // the ledger's side of a journey
+  tail.push(`[${id} ${o.phase || o.spawn || ''}]`); L.pend = null; if (id === 'ship' && (o.phase || 'launch') === 'launch') { L.home = false; L.trip++; for (const re of ONCE) if (/Day three/.test(re.source)) L.said[re] = 0; if (L.at !== 'bag') L.carried = false; if (L.at === 'desk') L.at = 'table'; if (L.at === 'bag' ) { L.decided = ''; L.ended = false; } }
+  if (id === 'earth') { if (o.spawn === 'return') L.home = true; else { L.home = false; L.teo = ''; if (L.at === 'table') L.at = 'desk'; } }
+  place = id; ctx.store.set('scene', id); st.place = id; ctx.instance = {}; }
+const tick = () => new Promise((r) => setImmediate(r)), micro = async (n = 12) => { for (let i = 0; i < n; i++) await null; };
+async function talk(id) {
+  const key = id.replace(/_\d+$/, ''), person = ['case', 'tape_deck', 'pa_console', 'radio_mars', 'landing_site'].includes(id) ? null : { lookAt() {}, talk() {} }; L.with = key === 'case' && place === 'earth' ? 'teo' : key; tail.push(`{${id}}`); count = 0; offAt = R() < 0.35 ? 1 + Math.floor(R() * 9) : 0; let done = false, off = 0, shut = offAt && R() < 0.3;
+  const before = st.flags['named.teo']; st.talk(id, person).then(() => { done = true; });
+  for (let k = 0; k < 500 && !done; k++) {
+    await micro(); if (done) break;
+    if (offAt && count >= offAt) { off = count; const l = st.run?.line; if (l && R() < 0.5) { l.t = l.sec * 0.7; } else if (!shut || l) L.now = null; if (shut) L.now = null; if (shut && st.run) { tail.push('[reload]'); if (!st.run.asking) { st._leave(st.run, true); } newPage(); await micro(); break; } tail.push('[walks off]'); st._leave(st.run); st._abort(st.bg); await micro(); break; }
+    if (reply) { const l = ctx.ui.choosing, i = Math.floor(R() * l.length), x = l[i].text; tail.push('"' + x + '"'); if (L.with === 'teo' && !L.teo) L.teo = 'half'; for (const [re, f] of DEED) if (re.test(x)) { L.was = JSON.stringify(L); L.deed = count; f(); } reply(i); continue; }
+    st.update(20); if (k === 499) { note('never ends', id); st._abort(st.run); } }
+  if (L.with === 'teo' && !L.teo && !before && st.flags['named.teo']) L.teo = 'half';
+  if (off && L.was && L.deed >= off - 2) { const w = JSON.parse(L.was), a = flagAt(); if (a === w.at && w.at !== L.at) { L.pend = { id, at: L.at }; L.open = !!st.flags['case.open']; } if (a === w.at && (w.at !== L.at || !!st.flags['case.open'] !== L.open)) Object.assign(L, { at: w.at, open: w.open, openAt: w.openAt, teo: L.teo === 'later' ? 'later' : w.teo === '' ? 'half' : w.teo, decided: w.decided, carried: w.carried, veraKey: w.veraKey, heard: w.heard }); } L.was = null; // left before it was done
+  if (L.pend && flagAt() === L.pend.at && L.at !== L.pend.at) { L.at = L.pend.at; if (L.at === 'bag') { L.carried = true; L.teo = 'signed'; L.decided = L.home ? 'keep' : ''; } else if (L.at !== 'table' && L.at !== 'locker' && L.at !== 'desk') { L.decided = L.at; if (!L.open) { L.open = true; L.openAt = 'archive'; } if (L.at === 'pa') { L.heard = !!st.flags['case.tape']; L.veraKey = !!st.flags['pa.vera']; } } L.pend = null; }
+  const f = st.flags; if (f['case.tape']) L.heard = true; if (f['once.teo.cracked']) L.crackedTeo = true; if (f['met.anton']) L.met.anton = 1; if (f['end.done'] && place === 'earth' && L.home) L.ended = true;
+  if (['whitlock', 'vera'].includes(id) && f[(id === 'vera' ? 'vera' : 'whit') + '.pitch']) { (L.pitch ||= {})[id] = 1; L.asked[id] = true; } if (id === 'lida' && f['know.asked']) L.asked.vera = L.asked.whitlock = true;
+  st._abort(st.bg); await micro(3); goals();
+}
+const some = async (l, n, so = () => true) => { for (let i = Math.floor(R() * (n + 1)); i > 0 && so(); i--) await talk(any(l)); }, go = (id, o) => { ctx.goto(id, o); st.update(0.01); goals(); };
+const warn = console.warn; console.warn = (...a) => { const t = a.map((x) => x?.stack || x).join(' '); if (/story/.test(t) && !/setFromMatrixPosition/.test(t)) note('error', t.slice(0, 200)); };
+const t0 = Date.now(), ends = {};
+for (let g = 0; g < N; g++) {
+  L = fresh(); mem = {}; tail = []; place = 'earth'; newPage(); st.reset(); st.place = place; goals(); const trips = R() < 0.35 ? 2 : 1;
+  for (let t = 0; t < trips; t++) {
+    await some(['teo', 'teo', 'teo', 'case', 'padcrew', 'liftman', 'passenger', 'crew_01'], 6); go('ship', { phase: 'launch' });
+    for (const d of [3, 97, 201]) { st.set('ship.day', d); await some(['marguerite', 'marguerite', 'case', 'tape_deck'], 3); } if (R() < 0.5) st.set('landing.mode', any(['auto', 'manual']));
+    go('mars', { spawn: 'landing' }); const fetch = () => { if (L.at === 'table' && R() < 0.4) { st.set('case.have'); L.at = 'bag'; L.carried = true; goals(); } }; fetch();
+    for (let v = 0, n = 1 + Math.floor(R() * 2); v < n; v++) { await some(['landing_site', 'radio_mars', 'case'], 2); go('city'); await some(['pavlenko', 'anton', 'lida', 'lida', 'whitlock', 'whitlock', 'vera', 'vera', 'tape_deck', 'pa_console', 'case', 'nadya', 'citizen_02', 'hand'], 22); if (R() < 0.3) { st.set('ice.given', any([6, 21])); await some(['nadya', 'anton', 'lida', 'vera', 'pavlenko'], 6); } go('mars', { spawn: 'gate' }); fetch(); }
+    go('ship', { phase: 'home' }); await some(['marguerite', 'marguerite', 'case', 'tape_deck'], 5); go('earth', { spawn: 'return' }); await some(['teo', 'teo', 'epilogue', 'padcrew', 'passenger'], 8, () => L.home); ends[st.flags.decision || 'undecided'] = (ends[st.flags.decision || 'undecided'] || 0) + 1; if (t + 1 < trips && L.home) go('earth', { spawn: 'default' }); if (!L.home && t + 1 === trips) goals();
+  }
+  if (g % 50 === 0) await tick();
+}
+console.warn = warn; void si; const list = [...bad].sort((a, b) => b[1].n - a[1].n); for (const [k, v] of list.slice(0, all ? 999 : 25)) { const [w, x] = k.split(' || '); console.log(`${String(v.n).padStart(5)}x  "${x}"\n        ${w}\n        ${v.how}`); }
+console.log(`${N} trips, seed ${seed0}, ${((Date.now() - t0) / 1000).toFixed(1)} s: ${list.length ? list.length + ' untrue or broken lines' : 'nobody said anything untrue'}. Decisions: ${Object.entries(ends).map((e) => e.join(' ')).join(', ')}`); process.exit(list.length ? 1 : 0);

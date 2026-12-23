@@ -21,20 +21,22 @@ export class GameMap {
 
   async show() {
     if (this.open || !this.can()) return false; const id = this.guide.id; this.open = true; this.onOpen?.(); this.sheet = await this.prepare(id); if (!this.sheet || !this.open || this.guide.id !== id) { if (this.open) this.close(); return false; }
-    this.guide.update(0, true); this.over = null; this.help.textContent = HELP; this._light(); this.fit(); this.box.hidden = false; this.box.className = id; this.draw(); void this.box.offsetWidth; this.box.classList.add('on'); document.body.classList.add('mapping'); this.keys ||= (e) => this._key(e); addEventListener('keydown', this.keys, true); this.ctx.audio.play?.(this.sheet.sound || 'paper', { vol: 0.6 }); this.ctx.audio.duck?.(0.55, 0.3); clearTimeout(this.hush); this.hush = setTimeout(() => { if (this.open) this.ctx.audio.pause?.(true); }, 450); return true;
+    this.guide.update(0, true); this.over = this.typed = null; this.help.textContent = HELP; this._light(); this.fit(); this.box.hidden = false; this.box.className = id; this.draw(); void this.box.offsetWidth; this.box.classList.add('on'); document.body.classList.add('mapping'); this.keys ||= (e) => this._key(e); addEventListener('keydown', this.keys, true); this.ctx.audio.play?.(this.sheet.sound || 'paper', { vol: 0.6 }); this.ctx.audio.duck?.(0.55, 0.3); clearTimeout(this.hush); this.hush = setTimeout(() => { if (this.open) this.ctx.audio.pause?.(true); }, 450); return true;
   }
   close() { if (!this.open) return; this.open = false; removeEventListener('keydown', this.keys, true); this.box.classList.remove('on'); document.body.classList.remove('mapping'); clearTimeout(this.gone); this.gone = setTimeout(() => { if (!this.open) this.box.hidden = true; }, 260); clearTimeout(this.hush); this.ctx.audio.pause?.(false); this.ctx.audio.duck?.(0, 0.3); this.box.classList.remove('hand'); this.onClose?.(); }
   _key(e) {
     if (['KeyM', 'Escape', 'KeyE', 'Enter', 'Space'].includes(e.code)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.close(); return; }
     const mid = [innerWidth / 2, innerHeight / 2], pan = { ArrowLeft: [70, 0], ArrowRight: [-70, 0], ArrowUp: [0, 70], ArrowDown: [0, -70], KeyA: [70, 0], KeyD: [-70, 0], KeyW: [0, 70], KeyS: [0, -70] }[e.code]; e.stopPropagation(); if (e.code === 'Tab') e.preventDefault();
-    if (pan) { this.view.x += pan[0]; this.view.y += pan[1]; this.hold(); this.ask(); } const n = /^(Digit|Numpad)([1-9])$/.exec(e.code), v = n && this.guide.sights[n[2] - 1]; if (v && !e.repeat) this.choose(v.id); if (e.code === 'Equal' || e.code === 'NumpadAdd') this.zoom(1.25, ...mid); if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.zoom(0.8, ...mid);
+    if (pan) { this.view.x += pan[0]; this.view.y += pan[1]; this.hold(); this.ask(); } const n = /^(Digit|Numpad)([0-9])$/.exec(e.code); if (n && !e.repeat) { const now = performance.now(), two = this.typed && now - this.typed[1] < 1200 ? this.typed[0] * 10 + +n[2] : 0, i = this.guide.sights[two - 1] ? two : +n[2], v = this.guide.sights[i - 1]; this.typed = [+n[2], now]; if (v) this.choose(v.id); } /* 1 and then 2 is the twelfth */ if (e.code === 'Equal' || e.code === 'NumpadAdd') this.zoom(1.25, ...mid); if (e.code === 'Minus' || e.code === 'NumpadSubtract') this.zoom(0.8, ...mid);
   }
 
   // places that can be chosen: the sheets say where they drew them
   under(x, y) { const h = [...(this.S?.hits || [])].reverse().find((h) => x >= h[1] && x <= h[3] && y >= h[2] && y <= h[4]); return h ? h[0] : null; }
   point(x, y) { const id = this.under(x, y); if (id === this.over) return; this.over = id; this.box.classList.toggle('hand', !!id); this.tell(); this.ask(); }
   tell() { const v = this.guide.sights.find((q) => q.id === this.over), led = v && this.guide.led?.sight.id === v.id; this.help.textContent = v ? `${v.name}. ${v.line} ${led ? 'Click to let go of it' : 'Click to be led there'}` : HELP; }
-  choose(id) { this.guide.lead(id); this.tell(); this.draw(); }
+  choose(id) { this.guide.lead(id); this.show1(id); this.tell(); this.draw(); }
+  // a place that is chosen from the list and lies outside the picture is moved into it
+  show1(id) { const s = this.sheet, p = s.port, l = this.guide.sights.find((q) => q.id === id), v = this.view; if (!p?.cw || !s.at || !l || this.guide.led?.sight.id !== id) return; const [X, Y] = s.at('main', l.at[0], l.at[1]), b = this.base, k = v.k; for (const [ax, P, size, edge] of [['x', X, p.cw, 60], ['y', Y, p.ch, (p.bars || 0) + 34]]) { const at = (P - size / 2) * b * k + v[ax], lim = (size / 2 - edge) * b; if (Math.abs(at) > lim) v[ax] -= at - Math.sign(at) * lim; } this.hold(); }
 
   // The object fills the height of the window. A sheet of paper is brought closer as a whole; on a screen only the picture inside it moves.
   fit() { const s = this.sheet, W = innerWidth, H = innerHeight; this.base = Math.min(H * 0.955 / s.h, W * 0.97 / s.w); this.view = { k: 1, x: 0, y: 0 }; if (s.start) Object.assign(this.view, s.start(this.guide, this.base)); this.hold(); }

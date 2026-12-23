@@ -36,19 +36,19 @@ export const TAPE = [
   ['', 'Someone starts to hum. After a while someone else has the other half of the tune.'], 1.2,
 ];
 async function play(t, mode = 'tape') { t.background(); t.mode(mode); t.sound('tape_start'); t.pace(0.72); t.emit('tape', { state: 'start' }); const hiss = t.sound('tape_hiss', { vol: 0.35, loop: true }); try { await t.lines(...TAPE); t.set('case.tape'); t.set('know.tape'); } finally { t.mode(null); t.sound('tape_stop'); t.pace(1); hiss?.stop?.(1.5); t.emit('tape', { state: 'end' }); } }
-const open = (t) => { if (!t.flag('case.open')) { t.set('case.open'); t.set('case.openedBy', 'you'); } };
-const crack = async (t) => { open(t); t.sound('seal_break'); await t.lines(['', 'The red one cracks. The blue one tears.'], ['', 'One reel. The label is in two handwritings.']); };
+const open = (t, at = t.place) => { if (!t.flag('case.open')) { t.set('case.open'); t.set('case.openedBy', 'you'); t.set('case.openedAt', at === 'interiors' ? 'city' : at); } };
+const crack = async (t, at) => { open(t, at); t.sound('seal_break'); await t.lines(['', 'The red one cracks. The blue one tears.'], ['', 'One reel. The label is in two handwritings.']); };
 
 export const theCase = { who: '', async run(t) {
-  if (t.flag('case.aboard') && t.place === 'ship') { await see(t, 'A steel dispatch case, with a strap over it so that it stays on the table. A note says: yours, I think. M.');
+  if (t.flag('case.aboard') && t.place === 'ship') { await see(t, t.flag('case.carried') ? 'The case, under its strap, where you left it. Somebody has moved the jam.' : 'A steel dispatch case, with a strap over it so that it stays on the table. A note says: yours, I think. M.');
     if (await t.ask({ take: 'Take it along.', no: 'Leave it there.' }) === 'take') { t.set('case.have'); await see(t, 'Nine hundred grams, on Earth. Here it only pulls a little when you turn.'); } return; }
   if (!t.flag('case.have')) return t.place === 'earth' && !t.flag('returned') && !t.flag('case.gone') ? teo.run({ ...t, say: (s, o = {}) => t.say(s, { who: 'Teo', ...o }), lines: async (...l) => { for (const x of l) typeof x === 'number' ? await t.wait(x) : await t.say(x, { who: 'Teo' }); } }) : see(t, 'An empty shelf, and a clean square in the dust.');
   t.sound('case_latch', { vol: 0.6 });
-  if (t.once('case.look')) await t.lines(['', 'A steel dispatch case. Nine hundred grams. One red seal, one blue.'], ['', 'Where the name should be, someone has pressed hard with a pen and then not written.']);
+  if (t.once('case.look')) await t.lines(['', t.flag('case.open') ? 'A steel dispatch case. Nine hundred grams. One red seal, one blue, both broken.' : 'A steel dispatch case. Nine hundred grams. One red seal, one blue.'], ['', 'Where the name should be, someone has pressed hard with a pen and then not written.']);
   else await see(t, t.flag('case.open') ? 'One reel of tape, in its case. The label is in two handwritings.' : 'Both seals are whole.');
   const kept = t.flag('decision') === 'keep', away = t.place !== 'earth'; // out on the plain the seals stay on: dust gets into everything
   const a = await t.ask({ open: !t.flag('case.open') && t.place !== 'mars' && 'Break the seals.', keep: away && !kept && 'Decide to take it home.', undo: kept && 'Change my mind.', down: t.place === 'ship' && 'Leave it on the table.', back: 'Put it away.' });
-  if (a === 'open') { await crack(t); return see(t, t.flag('know.tape') ? 'Nothing here to play it on. Back in the bag.' : 'A tape, then. Somebody will have a machine.'); }
+  if (a === 'open') { await crack(t); return see(t, t.place === 'ship' ? 'A tape. There is a machine on the wall that would take it.' : t.place === 'city' && t.flag('met.vera') ? 'A tape. There is a machine in the archive. Back in the bag, for now.' : t.flag('know.tape') ? 'Nothing here to play it on. Back in the bag.' : 'A tape, then. Somebody will have a machine.'); }
   if (a === 'down') { t.set('case.have', null); if (kept) t.set('decision', null); t.set('case.aboard'); return see(t, 'Under the strap, between the jam and the chess set. It will be here.'); }
   if (a === 'keep') { t.decide('keep'); return see(t, 'It goes to the bottom of the bag, under the socks.'); }
   if (a === 'undo') { t.set('decision', null); return see(t, 'Back to the top of the bag.'); }
@@ -61,7 +61,7 @@ export const tape_deck = { who: '', async run(t) {
   if (has && !t.flag('case.open')) {
     await see(t, 'A studio tape machine, older than you are. Two spindles, one of them empty.');
     if (await t.ask({ open: 'Break both seals.', no: 'Leave them whole.' }) === 'no') return;
-    await crack(t);
+    await crack(t, t.place === 'ship' ? 'ship' : 'archive');
     if (await t.ask({ play: 'Thread the tape.', no: 'Close the case.' }) === 'no') return;
   } else if (has || d === 'vera' || d === 'pa') {
     if (await t.ask({ play: t.flag('case.tape') ? 'Play it again.' : 'Press play.', no: 'Leave it.' }) === 'no') return;
@@ -79,8 +79,8 @@ export const pa_console = { who: '', async run(t) {
   if (await t.ask({ play: sealed ? 'Break the seals. Play it to everyone.' : 'Play the tape to everyone.', no: 'Leave it alone.' }) === 'no') return;
   await see(t, 'Every speaker in the city, and Halcyon. It cannot be unheard.');
   if (await t.ask({ yes: 'Throw the switch.', no: 'Step back.' }) === 'no') return;
-  if (t.flag('met.vera')) { await t.lines(['Vera', 'I ought to stop you. I am looking for the key.'], 0.8, ['Vera', 'It is a very large ring of keys.']); }
-  if (sealed) t.sound('seal_break'); open(t); const heard = t.flag('case.tape'); t.sound('pa_chime', { vol: 0.8 }); t.decide('pa');
+  if (t.flag('met.vera')) { t.set('pa.vera'); await t.lines(['Vera', 'I ought to stop you. I am looking for the key.'], 0.8, ['Vera', 'It is a very large ring of keys.']); }
+  if (sealed) t.sound('seal_break'); open(t, 'archive'); const heard = t.flag('case.tape'); t.sound('pa_chime', { vol: 0.8 }); t.decide('pa');
   if (heard) t.mode('pa');
   if (heard) await t.lines(1, ['', 'The hiss goes out into the street and comes back from the far wall.'], ['Dunning', "That's dust. That's only dust. We're down.", 'us'], ['', 'Outside, somebody shuts off a motor to listen. Then somebody else does.'], 1.5);
   else await play(t, 'pa');

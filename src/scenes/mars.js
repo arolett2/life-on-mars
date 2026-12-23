@@ -12,6 +12,8 @@ import { createRover } from './mars/rover.js';
 import { createCliffs } from './mars/cliffs.js';
 import { createEdge } from './mars/edge.js';
 import { createFinds } from './mars/finds.js';
+import { cleared, ROLLED } from './mars/trails_ground.js';
+import { createTrails } from './mars/trails.js';
 
 let kept = null; // where the sun stood and the rover was left, while one is in the city or up in the ship
 
@@ -47,9 +49,9 @@ export default { id: 'mars', async load(ctx, progress) {
   flagP.forEach(([x, z], i) => { const y = T.heightAt(x, z), e = new THREE.Euler((Math.sin(i * 7.1)) * 0.05, i, Math.cos(i * 3.3) * 0.05), q = new THREE.Quaternion().setFromEuler(e), up = new THREE.Vector3(0, 1, 0).applyQuaternion(q), one = new THREE.Vector3(1, 1, 1), b = new THREE.Vector3(x, y, z); poles.setMatrixAt(i, m4.compose(b.clone().addScaledVector(up, 0.95), q, one)); bands.setMatrixAt(i, m4.compose(b.clone().addScaledVector(up, 1.72), q, one)); caps.setMatrixAt(i, m4.compose(b.clone().addScaledVector(up, 2.18), q, one)); }); for (const m of [poles, bands]) { m.castShadow = m.receiveShadow = true; } scene.add(poles, bands, caps);
   // ---- rocks, marks, rover
   const inPath = (x, z) => { for (let i = 0; i < PATH.length - 1; i++) { const [ax, az] = PATH[i], [bx, bz] = PATH[i + 1], px = x - S.wreck[0] - ax, pz = z - S.wreck[1] - az, dx = bx - ax, dz = bz - az, k = Math.max(0, Math.min(1, (px * dx + pz * dz) / (dx * dx + dz * dz))); if (Math.hypot(px - dx * k, pz - dz * k) < 1.7) return true; } return false; }; // the way the survey rover goes home
-  const siteR = { twin: 12, wreck: 2.6, drill: 9, mast: 6 }, blocked = (x, z) => inPath(x, z) || PADS.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + 1.4) || (x > 56 && x < 92 && z > 251 && z < 273) || (x > -39 && x < -21 && z > 240 && z < 253) || Object.entries(siteR).some(([k, r]) => Math.hypot(x - S[k][0], z - S[k][1]) < r) || (x > 46 && x < 74 && z > -344 && z < -316) || Math.hypot(x - 10, z - 264) < 4 || Math.hypot(x + 21, z - 303) < 6.5;
+  const siteR = { twin: 12, wreck: 2.6, drill: 9, mast: 6 }, blocked = (x, z, c) => cleared(x, z, c) || inPath(x, z) || PADS.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + 1.4) || (x > 56 && x < 92 && z > 251 && z < 273) || (x > -39 && x < -21 && z > 240 && z < 253) || Object.entries(siteR).some(([k, r]) => Math.hypot(x - S[k][0], z - S[k][1]) < r) || (x > 46 && x < 74 && z > -344 && z < -316) || Math.hypot(x - 10, z - 264) < 4 || Math.hypot(x + 21, z - 303) < 6.5;
   const cliffs = await createCliffs(ctx, T); scene.add(cliffs.group);
-  const rocks = await createRocks(ctx, T, blocked, cliffs.fallen); scene.add(rocks.group); const rockCol = rocks.colliders(); player.setColliders([...colliders, ...rockCol, ...cliffs.colliders]); rockCol.forEach((m) => m.dispose());
+  const rocks = await createRocks(ctx, T, blocked, [...cliffs.fallen.filter((f) => !cleared(f[0], f[2])), ...ROLLED]); scene.add(rocks.group); const rockCol = rocks.colliders(); player.setColliders([...colliders, ...rockCol, ...cliffs.colliders]); rockCol.forEach((m) => m.dispose());
   const tracks = createTracks(ctx, T, light); scene.add(tracks.group);
   const padH = (x, z) => { let h = 0; for (const [a, b, r] of PADS) { const d = Math.hypot(x - a, z - b); if (d < r) h = 0.10 - T.heightAt(x, z); else if (d < r + 0.9) h = Math.max(h, (0.10 - T.heightAt(x, z)) * (1 - (d - r) / 0.9)); } if (x > 48 && x < 72 && z < -320 && z > -347) h = Math.max(h, -12.95 - T.heightAt(x, z)); return Math.max(0, h); };
   const rover = await createRover(ctx, T, tracks, rocks, light); rover.padH = padH; scene.add(rover.root); rover.place(10, 264, 0.18); const edge = createEdge(ctx); const finds = createFinds(ctx, T, rocks, scene); player.addDynamic(rover.hull); const proxies = createShadowProxies(scene, light); Object.values(sets).forEach((x) => proxies.add(x.root)); proxies.add(rover.body); p(0.9, 'Tracks');
@@ -105,6 +107,8 @@ export default { id: 'mars', async load(ctx, progress) {
   const ice = await createIce(ctx, { scene, T, tracks, rover, light, padH }); // the work with the drill: mars/jobs/
   const survey = await createSurvey(ctx, { scene, T, tracks, rover, padH, light, ice, at: S.wreck });
 
+  const trails = await createTrails(ctx, { scene, T, tracks, rocks, rover, padH }); fine.push(trails.fine[0]); // the round, the crate
+
   // ---- views
   const V = (x, z, yaw, pitch = 0, h = 1.68, fov) => ({ pos: [x, T.heightAt(x, z) + padH(x, z) + h, z], yaw, pitch, fov });
   const face = (x, z, tx, tz) => Math.atan2(-(tx - x), -(tz - z));
@@ -118,11 +122,11 @@ export default { id: 'mars', async load(ctx, progress) {
     const f = await ctx.people?.spawnPerson?.(ctx, id, { pos: [x, T.heightAt(x, z) + padH(x, z), z], yaw: face(x, z, tx, tz), anim, parent: scene, ground: (a, b) => T.heightAt(a, b) + padH(a, b), ...o }); if (f?.root) folk.push(f); } catch (e) { console.warn('field crew: ' + e.message); }
   { const s = light.wide.shadow, f = s.updateMatrices; s.updateMatrices = function (x) { for (const p of folk) p.root.visible = false; return f.call(this, x); }; } // people only cast in the sharp cascade; they are shown again before the next frame
   let el = 0.295, elT = 0.295, gateArrival = false, settled = 0, stepN = 0, prevStep = 0, windT = 0; const cam = engine.camera;
-  const inst = { scene, look, edge, sun: light.sun, gravity: 3.71, views, test: null, terrain: T, rover, rocks, light, tracks, ice, survey,
+  const inst = { scene, look, edge, sun: light.sun, gravity: 3.71, views, test: null, terrain: T, rover, rocks, light, tracks, ice, survey, trails, hush: ice.hush,
     spawns: { ladder: { pos: [ladder.position.x + Math.sin(SHIP_YAW) * 1.6, 0.1, ladder.position.z + Math.cos(SHIP_YAW) * 1.6], yaw: SHIP_YAW + Math.PI }, default: { pos: [spawnAt[0], sy, spawnAt[1]], yaw: views.landing.yaw }, landing: { pos: [spawnAt[0], sy, spawnAt[1]], yaw: views.landing.yaw }, gate: { pos: [61.2, -12.9, -338.5], yaw: Math.PI, pitch: 0.04 }, site: { pos: [S.twin[0] + 7, T.heightAt(S.twin[0] + 7, S.twin[1] + 13), S.twin[1] + 13], yaw: views.site.yaw }, rover: { pos: [7, 0, 264], yaw: -1.4 } },
     async enter(from, o = {}) {
       player.inSuit = true; player.gravity = 3.71; player.heightAt = (x, z) => T.heightAt(x, z); player.surface = (q) => (padH(q.x, q.z) > 0.02 ? 'concrete' : T.mask.rock(q.x, q.z) > 0.6 ? 'rock' : T.mask.gravel(q.x, q.z) > 0.55 ? 'gravel' : 'sand'); ctx.audio.setMuffle?.(1); ctx.audio.ambience?.('mars_outside', 2); ctx.audio.music?.('mars', 6); engine.lampOn = false;
-      ice.enter(); survey.enter(); gateArrival = o.spawn === 'gate'; const back = gateArrival || o.spawn === 'ladder'; if (!back) { kept = null; ctx.store.set('mars.kept', null); } else if (!kept) { kept = ctx.store.get('mars.kept', null); if (kept) kept.t = Date.now(); }
+      ice.enter(); survey.enter(); trails.enter(); gateArrival = o.spawn === 'gate'; const back = gateArrival || o.spawn === 'ladder'; if (!back) { kept = null; ctx.store.set('mars.kept', null); } else if (!kept) { kept = ctx.store.get('mars.kept', null); if (kept) kept.t = Date.now(); }
       if (back) { // out again: the sun went on, about twice as fast as indoors feels, and the rover is where you left it
         const n = kept; el = elT = n ? Math.max(0.10, n.el - (Date.now() - n.t) / 1000 * 0.0005) : 0.125; rover.place(...(n ? n.rover : [55.5, -322, Math.PI])); if (n) Object.assign(rover, n.odo); await light.setElevation(el, true); T.uniforms.uSunEl.value = el; } else ui.title('CONCORD FIELD', 'Mars. Late afternoon.', 6);
       if (!back && !ctx.test) ui.hint('The rover is by the road. The poles run north to the city. The rest is yours to walk.');
@@ -133,10 +137,10 @@ export default { id: 'mars', async load(ctx, progress) {
       if (!rover.driving) rover.idle(dt); rover.update(t); tracks.update(dt, t); devils.update();
       if (player.mode === 'walk' && player.grounded && !player.controller) { const hs = Math.hypot(player.vel.x, player.vel.z), n = Math.floor(player.bob / Math.PI); if (n !== prevStep && hs > 0.3) { prevStep = n; stepN++; const L = stepN % 2 === 0, s = L ? -0.11 : 0.11, x = player.pos.x + Math.cos(player.yaw) * s, z = player.pos.z - Math.sin(player.yaw) * s, dir = Math.atan2(-player.vel.x, -player.vel.z); if (padH(x, z) < 0.02 && Math.abs(player.pos.y - T.heightAt(x, z)) < 0.05) { tracks.foot(x, z, dir, L); if (T.mask.rock(x, z) < 0.7) for (let i = 0; i < (hs > 3 ? 3 : 1); i++) tracks.puff(x, player.pos.y + 0.05, z, player.vel.x * 0.35 + (Math.random() - 0.5) * 0.5, 0.25 + Math.random() * 0.4, player.vel.z * 0.35 + (Math.random() - 0.5) * 0.5, 0.35 + hs * 0.08, 0.9 + hs * 0.15, 1); } } }
       edge.update(dt); if (asking && ui.choosing === asking && Math.hypot(player.pos.x - ladder.position.x, player.pos.z - ladder.position.z) > 4) drop();
-      ice.update(dt, t); survey.update(dt, t); windT += dt; if (settled < 3) settled++;
+      ice.update(dt, t); survey.update(dt, t); trails.update(dt, t); windT += dt; if (settled < 3) settled++;
     },
-    exit() { survey.exit(); ice.exit(); kept = { el: elT, t: Date.now(), rover: [rover.pos.x, rover.pos.z, rover.yaw], odo: { odo: rover.odo, bat: rover.bat, lights: rover.lights } }; ctx.store.set('mars.kept', kept); ctx.audio.setMuffle?.(0); ctx.audio.stopAll?.(1); player.heightAt = null; player.inSuit = false; ui.instrument(null); },
-    dispose() { folk.forEach((f) => f.dispose?.()); light.dispose(); T.dispose(); rocks.dispose(); cliffs.dispose(); tracks.dispose(); rover.dispose(); survey.dispose(); ice.dispose(); Object.values(sets).forEach((s) => s.dispose()); scene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); } };
+    exit() { trails.exit(); survey.exit(); ice.exit(); kept = { el: elT, t: Date.now(), rover: [rover.pos.x, rover.pos.z, rover.yaw], odo: { odo: rover.odo, bat: rover.bat, lights: rover.lights } }; ctx.store.set('mars.kept', kept); ctx.audio.setMuffle?.(0); ctx.audio.stopAll?.(1); player.heightAt = null; player.inSuit = false; ui.instrument(null); },
+    dispose() { folk.forEach((f) => f.dispose?.()); light.dispose(); T.dispose(); rocks.dispose(); cliffs.dispose(); tracks.dispose(); rover.dispose(); trails.dispose(); survey.dispose(); ice.dispose(); Object.values(sets).forEach((s) => s.dispose()); scene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); } };
   // everything that depends on the final camera is brought up to date right before the frame is drawn
   T.mesh.onBeforeRender = () => {}; const ob = scene.onBeforeRender; void ob;
   scene.onBeforeRender = () => proxies.hide();

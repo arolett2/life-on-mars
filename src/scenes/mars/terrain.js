@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { basePatch } from '../../core/shading.js';
 import { GROUND_PARS, GROUND_MAIN } from './ground.js';
+import { shapeGround } from './trails_ground.js';
 
 const HALF = 800, N = 1601, FN = 1024, FS = 16, DN = 1024, DT = 32, GR = 32, LEAF = 1, LEVELS = 15, RHO = 3.75;
 async function unpack(url, n, [lo, hi]) {
@@ -40,6 +41,7 @@ float hDet(vec2 p){ vec2 uv = (p + 800.5) / 1601.; vec2 d = textureLod(tDH, p / 
 export async function createTerrain(ctx, progress) {
   const U = (f) => ctx.assetURL('sets/' + f), meta = await (await fetch(U('mars_meta.json'))).json();
   const [H, HF, rip, hum, s1, s2, dn, lc, ld, lz, lh, le, s3, dhz, nz] = await Promise.all([unpack(U('mars_height.bin'), N, meta.near), unpack(U('mars_far.bin'), FN, meta.far), unpack(U('mars_det0.bin'), DN, meta.detail[0]), unpack(U('mars_det1.bin'), DN, meta.detail[1]), pixels(U('mars_s1.webp')), pixels(U('mars_s2.webp')), pixels(U('mars_dens.webp')), pixels(U('mars_layers_c.webp')), ...['x', 'z', 'h'].map((k) => pixels(U(`mars_layers_${k}.webp`))), pixels(U('mars_layers_e.webp'), 1024), pixels(U('mars_s3.webp')), pixels(U('mars_dhor.webp')), pixels(U('mars_noise.webp'))]);
+  shapeGround(H, N, s2); // crests, a bowl and a climb that are good to drive
   progress?.(); const clods = addClods(hum), hl = new Float32Array(hum.length); for (let i = 0; i < hl.length; i++) hl[i] = hum[i] - clods[i] * 0.72; // the light sees the clods softened: their fine shape is in the layers
   for (let i = 0, n = lc.data.length; i < n; i += 4) { lc.data[i + 3] = le.data[i]; ld.data[i + 1] = lz.data[i]; ld.data[i + 2] = lh.data[i]; ld.data[i + 3] = le.data[i + 1]; } // height and open sky ride in the alpha channels
   const dh = new Uint16Array(DN * DN * 4), ds = new Uint16Array(DN * DN * 4), st = DT / DN; for (let y = 0; y < DN; y++) for (let x = 0; x < DN; x++) { const i = y * DN + x, xa = y * DN + ((x + DN - 1) & 1023), xb = y * DN + ((x + 1) & 1023), ya = ((y + DN - 1) & 1023) * DN + x, yb = ((y + 1) & 1023) * DN + x; dh[i * 4] = half(rip[i]); dh[i * 4 + 1] = half(hum[i]); const hq = ((y >> 1) * 512 + (x >> 1)) * 4; dh[i * 4 + 2] = half(dhz.data[hq] / 510); dh[i * 4 + 3] = half(dhz.data[hq + 1] / 510); // ba: horizon towards the sun

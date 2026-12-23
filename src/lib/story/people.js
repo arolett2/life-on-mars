@@ -1,4 +1,5 @@
 import { iceWord } from './town.js';
+import { roundWord, crateWord, lidaRound } from './round.js';
 // Conversations. t.say = the person speaks; t.ask({key:'reply'}) returns the key; t.once(k) is true the first time only.
 const settled = (t) => { const d = t.flag('decision'); return d && d !== 'keep' ? d : null; };
 
@@ -6,13 +7,15 @@ export const teo = { who: 'Teo', bye: 'I will keep the pen warm.', back: 'So. I 
   if (t.flag('returned') && !(t.flag('end.done') && t.flag('case.locker') && t.flag('once.teo.end'))) return epilogue.run(t);
   if (t.flag('case.locker')) { // came home undecided once, flying again
     await t.lines('Lark. Locker fourteen again. The form was already stamped.', 'I have stopped being surprised. It saves time.');
-    const a = await t.ask({ sign: 'Give me the pen.', no: 'Leave it where it is.' });
+    const a = await t.ask({ sign: 'Give me the pen.', no: 'Leave it where it is.' }), evening = t.flag('returned');
     if (a === 'no') return t.say('As you like. It has nowhere to be.');
-    for (const k of ['case.locker', 'case.gone', 'returned', 'once.teo.end']) t.set(k, null); t.set('end.done', null); t.set('case.have');
-    return t.say(t.flag('case.open') ? 'I have written "seals, various".' : 'Both seals whole. Going out, at least.');
+    for (const k of ['case.locker', 'case.gone', 'once.teo.end', 'end.done', 'decision']) t.set(k, null); t.set('case.have');
+    await t.say(t.flag('case.open') ? 'I have written "seals, various".' : 'Both seals whole. Going out, at least.');
+    if (!evening) return; await t.say('Sleep first. I will wake you at five.'); return t.travel('earth', { spawn: 'default' });
   }
   if (!t.flag('case.have') && !settled(t)) {
-    if (t.once('teo.hello')) await t.lines("Lark. You're early. That's twice this year.", 'There is one extra. It was in locker fourteen this morning, with the form already stamped.');
+    if (!t.flag('teo.said')) t.set('teo.said', 'half'); // until you have answered him
+    if (await t.intro('teo', "Lark. You're early. That's twice this year.")) { t.set('once.teo.hello'); await t.lines('There is one extra. It was in locker fourteen this morning, with the form already stamped.'); }
     else await t.say("It's still here. So is the pen.");
     let asked = {};
     for (;;) {
@@ -20,11 +23,12 @@ export const teo = { who: 'Teo', bye: 'I will keep the pen warm.', back: 'So. I 
       asked[a] = true;
       if (a === 'what') await t.say('Nine hundred grams. That is all the form says, so I weighed it twice.');
       else if (a === 'who') await t.lines('Novy Rassvet, by hand. The box for the name is empty.', 'I sent it back three times. It came back empty three times.');
-      else if (a === 'later') return t.say('The pad has a clock. I only have a desk.');
+      else if (a === 'later') { t.set('teo.said', 'later'); return t.say('The pad has a clock. I only have a desk.'); }
       else break;
     }
     await t.say('Here. And here, to say that you signed there.');
-    t.set('case.have'); t.set('met.teo');
+    t.set('case.have'); t.set('met.teo'); t.set('teo.said', null);
+    if (t.flag('case.open')) return t.lines('One red seal, one blue, both broken. I have written "as found".', 0.5, t.flag('once.teo.cracked') ? 'I did not write who found it. Safe trip. Bring me a stone.' : 'I found it just now. You were there. Safe trip. Bring me a stone.');
     await t.lines('One red seal, one blue. Bring them back whole or hand them over whole.', 'If one is cracked I have eleven forms, and you have a hearing.', 0.5, 'Safe trip. Bring me a stone.');
     return;
   }
@@ -38,7 +42,7 @@ export const teo = { who: 'Teo', bye: 'I will keep the pen warm.', back: 'So. I 
   if (t.once('teo.stamps')) return t.lines('Two stamps, you see. One for each city.', 'I keep them in separate drawers. It was requested.');
   await t.say('They are holding the hatch for you. Politely, for now.');
   if (!t.flag('case.have') || settled(t) || await t.ask({ go: "I'm going.", back: 'Take the case back, Teo.' }) !== 'back') return;
-  t.set('case.have', null); await t.lines('Then I un-sign you. There is a form for that, too.', 'It goes back on the desk. If you think of it again, so will I.');
+  t.set('case.have', null); t.set('teo.said', 'back'); await t.lines('Then I un-sign you. There is a form for that, too.', 'It goes back on the desk. If you think of it again, so will I.');
 } };
 
 export const marguerite = { who: 'Marguerite', bye: 'Off you go. It keeps.', back: 'There you are. Where was I.', async run(t, day) {
@@ -54,7 +58,8 @@ export const marguerite = { who: 'Marguerite', bye: 'Off you go. It keeps.', bac
     if (!first) return t.say('Eleven minutes, that kettle. People have got engaged in less.');
     await t.say("Day three. This is when they notice the windows don't open.");
     let a = null; const down = !t.flag('case.have') && !t.flag('case.gone');
-    if (down) { await t.say(t.flag('once.teo.hello') ? 'Teo sent this up after you. He says you said later.' : 'Teo sent this up. You walked straight past him.'); a = await t.ask({ take: 'Give it here, then.', leave: 'Leave it on the table.' }); if (a === 'take') { t.set('case.have'); t.set('met.teo'); } else await t.say('On the table, then. With a strap over it. It has nowhere to be.'); }
+    if (down) { await t.say(t.flag('case.carried') ? 'You carried this aboard, and then you strapped it to my table. I eat there.' : t.flag('teo.said') === 'back' ? 'Teo sent this up after you. He says you signed for it, and then he un-signed you.' : t.flag('teo.said') === 'half' ? 'Teo sent this up after you. He says he was in the middle of a sentence.' : t.flag('teo.said') ? 'Teo sent this up after you. He says you said later.' : 'Teo sent this up. You walked straight past him.'); a = await t.ask({ take: 'Give it here, then.', leave: 'Leave it on the table.' }); if (a === 'take') { t.set('case.have'); t.set('met.teo'); } else await t.say('On the table, then. With a strap over it. It has nowhere to be.'); }
+    if (!down && !t.flag('case.have')) { await t.say('Sit. Eat something. The windows will still not open after soup.'); t.set('met.marguerite'); return; } // it stayed on Earth
     if (a !== 'leave') { await t.say('So. Where have you put it?'); a = await t.ask({ bunk: 'Under my bunk.', galley: 'In the galley.', why: 'Why do you ask?' }); }
     if (a === 'bunk') await t.say('Good. Everybody looks in the galley.');
     if (a === 'galley') await t.say('With the good chocolate. Then somebody has found it already.');
@@ -77,7 +82,7 @@ export const marguerite = { who: 'Marguerite', bye: 'Off you go. It keeps.', bac
   }
   if (!first) return t.say("Go and look out of the window. It's what the money is for.");
   await t.lines('There she is. Thirty years, and I still put the cup down.', 'Josie died in March. I helped them clear the garage.', 'There was a box behind the mower.');
-  const a = await t.ask({ what: 'What was in it?', you: 'And it ended up on my manifest.', sorry: "I'm sorry about Josie." });
+  const a = await t.ask({ what: 'What was in it?', you: (t.flag('case.have') || t.flag('case.aboard')) && 'And it ended up on my manifest.', sorry: "I'm sorry about Josie." });
   if (a === 'what') await t.say('Oh, about nine hundred grams.');
   if (a === 'you') await t.say('I put nothing on any manifest. I said good morning to Teo.');
   if (a === 'sorry') await t.say('So am I. She owes me forty dollars.');
@@ -95,12 +100,13 @@ async function margueriteHome(t) {
       if (a === 'tea') await t.say("There's always tea."); }
     else if (d === 'pa') await t.lines('We had it on in the galley. The pad crew had it on. Both pad crews, one radio.', "Nobody loaded a thing for an hour and a half. I've put it down as weather.");
     else if (d === 'keep') await t.lines('All that way, and home again.', 'Captain Reece did the same, you know. He had a longer drive from the airport.');
-    else { await t.say("It's still aboard. I've been stepping round it.");
-      const a = await t.ask({ no: t.flag('case.aboard') ? 'I never asked for it.' : "I couldn't choose.", keep: "I'm keeping it.", wrong: 'Both of them had a point.' });
+    else if (!t.flag('case.have') && !t.flag('case.aboard')) await t.say('Nothing on the manifest this time. I looked twice. I missed being annoyed by it.');
+    else { const v = t.flag('vera.pitch'), w = t.flag('whit.pitch'); await t.say("It's still aboard. I've been stepping round it.");
+      const a = await t.ask({ no: t.flag('case.aboard') ? 'I never asked for it.' : v || w ? "I couldn't choose." : 'I never found out whose it was.', keep: "I'm keeping it.", wrong: v && w && 'Both of them had a point.' });
       if (a === 'no') await t.say('No. Well. It took Josie forty years, and she only got as far as the form.');
       if (a === 'wrong') await t.say("They do, those two. It's very tiring of them.");
       if (a === 'keep') { t.decide('keep'); await t.say('Then get it a better box. That one squeaks.'); } }
-    if (t.flag('case.openedBy') === 'you' && d !== 'pa') await t.say('I see the seals are gone. Teo will need to sit down.');
+    if (t.flag('case.openedBy') === 'you' && (t.flag('case.have') || t.flag('case.aboard')) && !t.flag('once.teo.cracked')) await t.say('I see the seals are gone. Teo will need to sit down.');
     if (!heard) return;
   }
   if (heard && t.once('m.hum')) {
@@ -117,7 +123,7 @@ export const pavlenko = { who: 'Pavlenko', bye: 'I had not finished. Nobody ever
     await t.lines('Papers. Helmet off, or I am talking to a lamp.', 'Meridian Line. Reason for visit?');
     const has = t.flag('case.have');
     const a = await t.ask({ delivery: has && 'A delivery.', leave: 'Shore leave.', soup: 'I heard the soup is good.' });
-    if (a === 'delivery') await t.lines('One case. Red seal, that is us. Blue seal, that is them.', 'Nineteen years I have had a form for everything. For this I have no form.', 0.4, 'So I do not see it. Close your bag.');
+    if (a === 'delivery') await t.lines(t.flag('case.open') ? 'One case. Red seal, broken, that is us. Blue seal, broken, that is them. At least it is fair.' : 'One case. Red seal, that is us. Blue seal, that is them.', 'Nineteen years I have had a form for everything. For this I have no form.', 0.4, 'So I do not see it. Close your bag.');
     if (a === 'leave') await t.say('Nobody comes here on leave. The beach in the poster is a poster.');
     if (a === 'soup') await t.say('Who said this? I want the name.');
     await t.say('Any fruit?');
@@ -133,7 +139,7 @@ export const pavlenko = { who: 'Pavlenko', bye: 'I had not finished. Nobody ever
     if (d === 'whitlock') return t.lines('Quiet night. They tell me Thursday will be a very fine parade.', 0.4, 'You had a case when you came in. No. I did not see it. My mistake.');
     return t.lines('My daughter rang from Halcyon. We listened to it again down the telephone. Neither of us said a word.', 'It is an expensive call. I have written "official".');
   }
-  if (!d && t.flag('case.openedBy') === 'you' && t.once('pav.open')) return t.lines('Those seals were whole when you came in.', 'I remember it clearly, because I did not see them.');
+  if (!d && t.flag('case.openedBy') === 'you' && t.once('pav.open')) return t.lines(/city|archive/.test(t.flag('case.openedAt') || '') ? 'Those seals were whole when you came in.' : 'Those seals were broken before you came in.', 'I remember it clearly, because I did not see them.');
   if (await iceWord(t, 'pavlenko')) return;
   if (t.once('pav.daughter')) {
     await t.say('My daughter is in Halcyon. Forty kilometres. She sends me photographs of a lemon tree.');
@@ -171,7 +177,9 @@ export const anton = { who: 'Anton', bye: 'Go, go. The bolts are not in a hurry.
     return t.say('If it is old and it is ours, Vera Antonovna will want it. Archive, far end. Wash your hands.');
   }
   if (await iceWord(t, 'anton')) return;
+  if ((t.flag('round.runs') || 0) > (t.flag('round.told') || 0) && await roundWord(t)) return;
   if (!t.flag('anton.bike')) return motorcycle(t);
+  if (await roundWord(t)) return;
   if (!t.flag('sv.awake') && t.once('ant.tell')) { t.set('sv.known'); return t.lines('You go outside, you look at things. So look at survey rover four, on the plain west of the road.', 'She is not dead. She is dirty, and three wheels are in the sand. My nephew left a spade there and ran out of lunch.'); }
   if (t.once('ant.name')) return t.lines('Half the men my age here are Anton. After Sokolov. He came down the ladder second.', 'Officially, nobody is named after the second one.');
   return t.say(t.flag('anton.promise') ? 'Clutch cable. Ninety-four centimetres. I say it only because I say it every day.' : 'Mind the tins. Metric on the left.');
@@ -198,7 +206,7 @@ export const lida = { who: 'Lida', bye: 'I will keep your place, golubchik.', ba
       if (a === 'bye') break;
     }
     if (has) await t.lines('And put that case under the table, golubchik. Two people have asked me about it.', asked.corner ? 'Him in the corner, and Vera Antonovna from the archive. Each said not to mention the other.' : 'The consul, there in the corner, and Vera Antonovna from the archive. Each said not to mention the other.');
-    t.set('know.vera'); t.set('know.whitlock'); t.set('met.lida'); return;
+    if (has) t.set('know.asked'); t.set('know.vera'); t.set('know.whitlock'); t.set('met.lida'); return;
   }
   if (d && t.once('lida.' + d)) {
     if (d === 'vera') return t.lines('Nobody is fighting. They come from the archive, they sit down, they say "hm".', 'You cannot run a bar on "hm".');
@@ -206,7 +214,7 @@ export const lida = { who: 'Lida', bye: 'I will keep your place, golubchik.', ba
     return t.lines('Eleven Americans came through the airlock last night to sit in my bar and hum.', 'I charged them the gossip rate.');
   }
   if (!d && t.flag('case.openedBy') === 'you' && t.once('lida.open')) return t.lines('You look like somebody who has opened a letter.', 'Do not tell me. No, tell me. No.');
-  if (await iceWord(t, 'lida')) return;
+  if (await iceWord(t, 'lida') || await crateWord(t) || await lidaRound(t)) return;
   if (t.once('lida.first')) return t.lines('Who was first? At this end of the bar, us, by four minutes. At that end, them, by one step.', 'I have put two children through school on those four minutes.');
   if (t.once('lida.rain')) {
     await t.say('I was born behind the pumps. I have never seen rain. Is it loud?');
@@ -218,7 +226,7 @@ export const lida = { who: 'Lida', bye: 'I will keep your place, golubchik.', ba
 
 export const whitlock = { who: 'Whitlock', bye: "Quite right. I'd walk off too.", back: 'Where were we. Ah.', async run(t) {
   const d = settled(t), has = t.flag('case.have');
-  if (d && !t.flag('met.whitlock')) { t.set('met.whitlock'); t.set('know.whitlock'); await t.say("Daniel Whitlock. I'm the United States, between six and midnight."); }
+  if (d && !t.flag('met.whitlock')) { t.set('met.whitlock'); t.set('know.whitlock'); await t.intro('whitlock', "Daniel Whitlock. I'm the United States, between six and midnight."); }
   if (d) {
     if (t.once('whit.' + d)) {
       if (d === 'vera') return t.lines('I went to hear it. She made me wash my hands.', "I'm rewriting the speech. It keeps getting shorter.");
@@ -231,7 +239,7 @@ export const whitlock = { who: 'Whitlock', bye: "Quite right. I'd walk off too."
   }
   if (!t.flag('met.whitlock')) {
     t.set('know.whitlock');
-    await t.lines("Sit, sit. Daniel Whitlock. I'm the United States, between six and midnight.");
+    if (!await t.intro('whitlock', "Sit, sit. Daniel Whitlock. I'm the United States, between six and midnight.")) await t.say('Sit, sit. You know who I am. Nobody else here lets me forget it.');
     if (has) await t.say("That's a handsome case. Nobody's name on it, I hear.");
     const a = await t.ask({ who: has && 'Was it meant for you?', drink: 'What are you drinking?', hear: has && 'Who did you hear it from?' });
     if (a === 'who') await t.say('If it were, I expect it would say so. Somebody left that to you. What did you do to them?');
@@ -239,7 +247,7 @@ export const whitlock = { who: 'Whitlock', bye: "Quite right. I'd walk off too."
     if (a === 'hear') await t.say('Lida. She charged me.');
     t.set('met.whitlock'); if (!has) return t.say("Come by again if you're ever carrying something interesting.");
   }
-  if (!t.flag('whit.pitch')) {
+  if (!t.flag('whit.pitch') && has) {
     await t.lines("I think it's a tape. November 1971, both crews, talking. I think there's no first man on it.", 'Thursday is our Founding Day. Owen Pruitt, nine years old, climbs down a ladder and puts his left foot in a box of sand.', 'Four thousand people hold their breath. I do too, and I write the thing.');
     t.set('whit.pitch'); t.set('know.tape');
     let asked = {}, n = 0;
@@ -250,13 +258,13 @@ export const whitlock = { who: 'Whitlock', bye: "Quite right. I'd walk off too."
       if (a === 'what') await t.lines("Put it in a drawer. A good one, with a lock.", "I wouldn't burn it. I'd like you to know I thought about that.");
       if (a === 'bye') break;
     }
-  } else if (t.flag('case.open') && t.once('whit.open')) {
+  } else if (has && t.flag('case.open') && t.once('whit.open')) {
     await t.lines('You opened it.', "Don't tell me what's on it. Tell me one thing. Do they sound like decent people?");
     const a = await t.ask({ yes: 'Yes.', tired: 'They sound tired.', listen: 'Come and hear it.' });
     await t.say(a === 'yes' ? 'Damn.' : a === 'tired' ? 'Well. They had just been to work.' : "If I hear it I'll have an opinion. I'm paid not to.");
   } else if (t.once('whit.wife')) await t.lines('My wife posts me the crossword from home. With the answers filled in.', 'I believe that is a message.');
   else if (t.once('whit.speech')) await t.lines("Founding Day speech. Eight pages. The word 'first' is in it eleven times.", "I've tried 'early'.");
-  else await t.say("Still have it? So do I, in a manner of speaking.");
+  else await t.say(has ? "Still have it? So do I, in a manner of speaking." : "Come by again if you're ever carrying something interesting.");
   if (!has) return;
   const a = await t.ask({ give: 'Take the case.', no: 'Not today.' });
   if (a !== 'give') return t.say('No. Well. The chair is generally free.');
@@ -272,7 +280,7 @@ export const vera = { who: 'Vera', bye: 'The door closes by itself. Let it.', ba
     await t.say('Hands.');
     const a = await t.ask({ show: 'They are clean.', what: 'I beg your pardon?' });
     await t.say(a === 'show' ? 'They are pilot-clean. The basin is behind you.' : 'Show me your hands. No. The basin is behind you.');
-    await t.lines(0.8, 'Better. Vera Antonovna Sokolova. You may touch the door and the chair.');
+    await t.wait(0.8); if (!await t.intro('vera', 'Better. Vera Antonovna Sokolova. You may touch the door and the chair.')) await t.say('Better. You may touch the door and the chair.');
     t.set('met.vera'); t.set('know.vera');
   }
   if (d) {
@@ -284,7 +292,7 @@ export const vera = { who: 'Vera', bye: 'The door closes by itself. Let it.', ba
       return t.say('We close at five. You may stay. I will be loud with the chairs.');
     }
     if (d === 'whitlock') return t.once('vera.whit') ? t.lines("The consul's office has sent me a receipt. One case, contents not stated.", 'I have filed it. It is a very good receipt.') : t.say('We close at five.');
-    if (t.once('vera.pa')) return t.lines('You might have warned me. I was on the ladder with my arms full.', 0.5, 'It is all right. I was on the second step. I stayed on the second step.');
+    if (t.once('vera.pa')) return t.flag('pa.vera') ? t.lines('I found the key. It took me four minutes.', 0.5, 'By then they were counting. I put the ring back in the drawer.') : t.lines('You might have warned me. I was on the ladder with my arms full.', 0.5, 'It is all right. I was on the second step. I stayed on the second step.');
     if (t.once('vera.oka')) return t.lines('The river was the Oka. The girl was called Nina. I was six.', 'People stop me on the street to ask if I really went on two. I say, ask Nina.');
     return t.say('The reel is on the shelf. It has a number. Somebody had to.');
   }
@@ -301,7 +309,7 @@ export const vera = { who: 'Vera', bye: 'The door closes by itself. Let it.', ba
       if (a === 'bye') break;
     }
   } else if (t.flag('case.openedBy') === 'you' && t.once('vera.open')) {
-    await t.say('You broke the seals. In my reading room.');
+    if (t.flag('case.openedAt') === 'archive') await t.say('You broke the seals. In my reading room.'); else await t.lines('You broke the seals.', 'Not here. I would have heard it.');
     if (heard) { const a = await t.ask({ him: 'Your father is on it.', sorry: "I'm sorry." }); if (a === 'sorry') await t.say('No, you are not. Neither would I be.');
       await t.say('Is there a man who sneezes?'); await t.ask({ y: 'Yes.' }); await t.lines(1, 'Dust. He was allergic to dust. And they sent him here.'); } else await t.say('And then you did not play it. I do not understand pilots.');
   } else if (t.once('vera.tractors')) await tractors(t);
@@ -310,7 +318,7 @@ export const vera = { who: 'Vera', bye: 'The door closes by itself. Let it.', ba
   if (a !== 'give') return t.say('Then keep it level. Tape does not like to be carried on its edge.');
   await t.say('Think. If I take it, it gets a number. A number cannot be taken back.');
   if (await t.ask({ yes: 'Write the number.', no: 'Let me think, then.' }) === 'no') return t.say('We close at five.');
-  t.decide('vera'); if (!t.flag('case.open')) { t.set('case.open'); t.set('case.openedBy', 'vera'); }
+  t.decide('vera'); if (!t.flag('case.open')) { t.set('case.open'); t.set('case.openedBy', 'vera'); t.set('case.openedAt', 'archive'); }
   await t.lines(0.8, 'Nineteen seventy-one, stroke one. I had left a gap.');
   await t.say(heard ? 'Now go for a walk, please. An hour and a half. Then come back.' : 'The machine is there. I would rather not be alone with it.');
 } };
@@ -371,15 +379,16 @@ export const epilogue = { who: 'Teo', bye: 'I will be here. That is the job.', b
   await t.say(t.once('teo.counted') ? 'Lark. Counted out, counted in.' : 'Lark. Whenever you are ready.');
   if (t.flag('stone')) { if (await t.ask({ s: 'I brought you a stone.', n: 'Hello, Teo.' }) === 's') { t.set('stone', null); await t.lines(1, 'This is a stone.', 0.7, 'I will need a form for it. No. I will not need a form for it.'); } }
   if (t.flag('anton.promise') && t.once('teo.cable')) await t.say('A parcel came for your next run. One clutch cable, ninety-four centimetres. Correctly addressed. I nearly wept.');
-  if (d === 'undecided') {
+  if (d === 'undecided' && t.flag('case.locker')) await t.say('Locker fourteen is shut again. I tried the handle twice.'); // you walked off after handing it in
+  else if (d === 'undecided') {
     const open = t.flag('case.open'), have = t.flag('case.have'), late = () => t.say('It has waited this long. The desk does not close.'); let a;
     if (have) {
       await t.say('And locker fourteen?');
       if (await t.ask({ here: open ? 'Here. About the seals.' : 'Here. Both seals whole.', later: 'Not tonight, Teo.' }) === 'later') return late();
       await t.lines(open ? 'Eleven forms.' : 'So they are.', 0.8, open ? '...I will say it was like that.' : 'I would have thought somebody up there would want it.');
-      a = await t.ask({ both: 'Two people did.', heavy: 'It got heavier.', keep: "I'll hold on to it, Teo." });
+      a = await t.ask({ both: t.flag('vera.pitch') && t.flag('whit.pitch') ? 'Two people did.' : 'Nobody I met could say whose it was.', heavy: 'It got heavier.', keep: "I'll hold on to it, Teo." });
     } else { // it lay on the table there and back
-      await t.lines('Locker fourteen came home before you did. Marguerite carried it in.', 'She says it had the table to itself the whole way.');
+      await t.lines('Locker fourteen came home before you did. Marguerite carried it in.', t.flag('case.carried') ? 'She says you put it back on the table yourself.' : 'She says it had the table to itself the whole way.');
       a = await t.ask({ both: 'I never found out whose it was.', keep: 'Give it here after all.', later: 'Not tonight, Teo.' }); if (a === 'later') return late();
     }
     if (a === 'keep') { t.set('case.have'); t.decide('keep'); await t.say('Then I have not seen it, and you have not said that. Good night.'); return ending(t, 'keep', heard); }

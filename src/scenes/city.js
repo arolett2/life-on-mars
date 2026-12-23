@@ -6,6 +6,7 @@ import { applyProbe, basePatch, cloneMaterial } from '../core/shading.js';
 import { createTown } from './city_people.js';
 import { ICE_NEED } from '../lib/story/matters.js';
 import { createPrint } from './city_print.js';
+import { createRound } from './city_round.js';
 import { fence, firmGround } from './edges.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, z, -y);            // Blender metres -> three
@@ -279,6 +280,7 @@ export default {
     const nadya = await P('crew_02', -2.2, 61.2, -0.35, 'clipboard'), town = createTown(ctx, { folk, pav, nadya, rooms: interiors?.rooms }); // who speaks first, and one line from everybody
 
     // --- interactions
+    const shop = interiors?.rooms?.shop, round = createRound(ctx, shop?.group || scene, shop && ((m) => applyProbe(m, shop.probe))); // the times of Anton's round, on the back wall of the workshop
     const print = createPrint(ctx, scene, (m) => applyProbe(m, pS)); // the picture from the survey rover, beside the workshop door
     const spot = (x, y, z, size, label, fn) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshBasicMaterial({ visible: false })); m.position.copy(V(x, y, z)); scene.add(m); items.push(() => interact.add(m, { label, range: 2.4, through: true, onUse: fn })); };
     folk.forEach((p) => { if (p !== pav) items.push(() => interact.add(p.root, { label: 'Talk', range: 2.6, through: true, onUse: () => ctx.story.talk('citizen', p) })); });
@@ -320,7 +322,7 @@ export default {
         player.inSuit = false; player.mode = 'walk'; player.surface = (q) => { const y = -q.z, room = interiors?.surfaceAt?.(q); return room ? room : y < 0 ? 'concrete' : y > 45.5 && y < 95.5 && Math.abs(q.x) < 22 ? 'terrazzo' : 'concrete'; };
         items.forEach((f) => f()); interact.add(door, { label: 'Go out to the surface', range: 3.2, onUse: () => ctx.goto('mars', { spawn: 'gate' }) });
         safe = firmGround(ctx, -3); bed = 'city_street'; A.ambience?.(bed); interiors?.enter?.(); play('neon', { pos: V(-5.8, 28, 3).toArray(), loop: true, vol: 0.35 }); { const w = jetU.value, at = (x, y) => V(data.pool[0] + x, data.pool[1] + y, 0.8).toArray(); if (w > 0.05) { play('pour', { pos: at(-4, -3), loop: true, vol: 0.5 * w, rate: 0.72 }); play('pour', { pos: at(4, 3), loop: true, vol: 0.5 * w, rate: 0.61 }); play('pour', { pos: at(3, -4), loop: true, vol: 0.4 * w, rate: 0.83 }); } } tramSnd = play('lift_motor', { pos: tram.position.toArray(), loop: true, vol: 0 });
-        town.enter(); print.enter(); heard = ctx.story.on?.('pa_broadcast', () => { listenT = 75; const a = V(-15.6, 58.4, 6); folk.forEach((f, i) => { if (f === pav) return; setTimeout(() => { f.stop?.(); if (!f.home.seat) f.play?.('listen', { fade: 0.8 }); f.lookAt?.(a); }, 400 + i * 170); }); });
+        town.enter(); print.enter(); round.enter(); heard = ctx.story.on?.('pa_broadcast', () => { listenT = 75; const a = V(-15.6, 58.4, 6); folk.forEach((f, i) => { if (f === pav) return; setTimeout(() => { f.stop?.(); if (!f.home.seat) f.play?.('listen', { fade: 0.8 }); f.lookAt?.(a); }, 400 + i * 170); }); });
       },
       update(dt, t) {
         timeU.value = t; t0 += dt; safe?.(dt); tramSnd?.setPos?.(tram.position.toArray()); tramSnd?.setVolume?.(Math.min(0.5, tramS.v * 0.16)); { const y = -player.pos.z, x = player.pos.x; const b = y > 95.8 && Math.abs(x) < 12 ? 'archive' : x > 6.3 && y > 4 && y < 20 ? 'workshop' : x < -6.3 && y > 22 && y < 34 ? 'bar' : x < -22.2 ? 'apartment' : y > 48 ? 'city_plaza' : y < 44 ? 'city_street' : /^city/.test(bed) ? bed : 'city_street'; if (b !== bed) { bed = b; A.ambience?.(b); } } setLamps(dt); moveTram(dt); interiors?.update?.(dt, t); cull(); town.update(dt);
@@ -328,7 +330,7 @@ export default {
         if (listenT > 0) { listenT -= dt; if (listenT <= 0) folk.forEach((f) => { f.lookAt?.(null); if (f.route) f.walkTo(f.route.pts, { loop: true, speed: f.route.speed }); else if (!f.home.seat) f.play?.(f.home.anim); }); }
       },
       exit() { sounds.forEach((s) => s.stop?.(0.6)); heard?.(); town.exit(); interiors?.exit?.(); },
-      dispose() { folk.forEach((f) => f.dispose?.()); interiors?.dispose?.(); set.dispose(); probes.forEach((p) => p.dispose()); own.forEach((m) => m.dispose()); merged.forEach((o) => o.geometry.dispose()); Object.values(cards).forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); [signs, mc, mn, mo, goods].forEach((x) => x.dispose()); sun.shadow.map?.dispose(); windows.dispose(); },
+      dispose() { round.dispose(); folk.forEach((f) => f.dispose?.()); interiors?.dispose?.(); set.dispose(); probes.forEach((p) => p.dispose()); own.forEach((m) => m.dispose()); merged.forEach((o) => o.geometry.dispose()); Object.values(cards).forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); [signs, mc, mn, mo, goods].forEach((x) => x.dispose()); sun.shadow.map?.dispose(); windows.dispose(); },
     };
     for (const k in inst.views) if (!interiors?.views?.[k]) inst.views[k].setup = settle;   // judged pictures show exactly what the player's frame draws
     moveTram(0); progress(1); return inst;

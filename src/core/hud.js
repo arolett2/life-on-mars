@@ -89,7 +89,7 @@ export class Hud {
   enter(id) { this.left = 0; this.on = 0; this.sig = ''; this.seen = { c: this.guide.changed, l: this.guide.lostAt }; if (id === 'mars') { this.air = 7.9; this.temp = null; } this.blank(); }
   blank() { this.box.style.opacity = 0; this.mini.show(0); if (this.helmet) this.helmet.group.visible = false; } // the menu or the map lies over the picture
   ask() { this.left = SHOW; } // Tab
-  free() { const { ctx } = this, i = ctx.instance, p = ctx.player, ui = ctx.ui; return !!(i && this.guide.place && !ctx.isBusy() && !ui.docOpen && !ui.choosing && !ctx.story.talking && !i.cut?.on && (this.guide.at.driving || p.controller == null && (p.mode === 'walk' || p.mode === 'float'))); }
+  free() { const { ctx } = this, i = ctx.instance, p = ctx.player, ui = ctx.ui; return !!(i && this.guide.place && !ctx.isBusy() && !ui.docOpen && !ui.choosing && !ctx.story.talking && !i.cut?.on && !i.rover?.view?.on && (this.guide.at.driving || p.controller == null && (p.mode === 'walk' || p.mode === 'float'))); }
 
   _suit(dt, t) { // air by the hour, faster when running, topped up by the rover's own bottles; the cold follows the sun down
     const { player, instance } = this.ctx, drive = this.guide.at.driving, v = Math.hypot(player.vel.x, player.vel.z); this.work = lerp(this.work || 0, drive ? 0 : clamp(v / 4.4, 0, 1), Math.min(1, dt * 0.12)); this.air = drive ? Math.min(8, this.air + dt * 0.0022) : Math.max(1.5, this.air - dt / 3600 * (0.9 + 1.5 * this.work));
@@ -101,7 +101,7 @@ export class Hud {
     const G = this.guide; if (!G.place) return this.blank();
     if (G.id === 'mars') this._suit(dt, t); const mode = this.effective(), free = this.free(), lift = this.ctx.instance?.lift;
     if (G.changed !== this.seen.c || G.lostAt !== this.seen.l) { this.seen = { c: G.changed, l: G.lostAt }; this.left = Math.max(this.left, SHOW); } if (free) this.left -= dt;
-    const want = free && mode !== 'off' && (mode === 'always' || this.left > 0) ? 1 : 0; this.on = want > this.on ? Math.min(1, this.on + dt * 2.2) : Math.max(0, this.on - dt * (free ? 1.1 : 5)); void lift;
+    const want = free && !this.ctx.instance?.hush?.() && mode !== 'off' && (mode === 'always' || this.left > 0) ? 1 : 0; this.on = want > this.on ? Math.min(1, this.on + dt * 2.2) : Math.max(0, this.on - dt * (free ? 1.1 : 5)); void lift;
     const a = G.look(), L = [], here = G.place.float ? 0.9 : 1.6, face = (m) => { const d = Math.hypot(m.x - a.x, m.z - a.z); return m.lift || d < 0.3 ? 0 : -wrap(Math.atan2(-(m.x - a.x), -(m.z - a.z)) - a.look); };
     if (this.on > 0) { const say = (m, kind) => ({ kind, off: face(m), lift: m.lift, a: m.lift ? `${m.label}, ${m.lift > 0 ? 'going up' : 'going down'}` : m.left < here ? `${m.label}, here` : `${m.label}  ${metres(m.left)}`, b: m.via ? 'via ' + m.via : m.by || '' }); L.push(...G.marks.slice(0, 2).map((m) => say(m, 1))); 
       if (L.length === 2 && Math.abs(clamp(L[0].off, -0.7, 0.7) - clamp(L[1].off, -0.7, 0.7)) < 0.42) { if (L[0].b && L[0].b === L[1].b || Math.abs(L[0].off - L[1].off) < 0.2) L[0].a += '   ' + L[1].a; L.length = 1; } // two goals behind the same door share one mark

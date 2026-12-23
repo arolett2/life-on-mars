@@ -24,13 +24,13 @@ float sn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); vec4 a = v
 vec3 marsSky(vec3 d) {
   float y = d.y, mu = dot(d, uSun), up = max(y, 0.);
   // dust in the air takes the blue out of everything that is not near the sun: butterscotch overhead, paler at the horizon where the air is deep. Near the sun the same dust throws the blue light forwards
-  vec3 hor = mix(vec3(.90, .705, .515), vec3(.300, .226, .168), uLow), zen = mix(vec3(.430, .300, .190), vec3(.082, .066, .056), uLow);
+  vec3 hor = mix(vec3(.86, .715, .570), vec3(.300, .226, .168), uLow), zen = mix(vec3(.395, .288, .205), vec3(.082, .066, .056), uLow);
   vec3 c = mix(hor, zen, 1. - exp(-up * mix(2.6, 3.6, uLow))); c = mix(c, hor * vec3(1.05, 1.04, 1.03), exp(-up * 22.) * .6);
   c *= .90 + .20 * mu; float a = acos(clamp(mu, -1., 1.));
-  c += mix(vec3(.62, .575, .510), vec3(.200, .222, .250), uLow) * exp(-a * mix(2.9, 3.0, uLow)) * .85;         // broad pale glow
-  vec3 blue = mix(vec3(1.10, 1.20, 1.34), vec3(.265, .430, .640), uLow); float core = exp(-a * mix(7.5, 4.6, uLow));
-  c = mix(c, blue * mix(1.45, 1.15, uLow), clamp(core * mix(.70, .92, uLow), 0., 1.));                          // blue-white round the sun, truly blue when it is low
-  c += blue * exp(-a * 38.) * mix(3.2, 2.2, uLow);
+  c += mix(vec3(.62, .575, .510), vec3(.110, .140, .180), uLow) * exp(-a * mix(2.9, 2.4, uLow)) * .85;         // broad pale glow
+  vec3 blue = mix(vec3(1.10, 1.20, 1.34), vec3(.150, .330, .640), uLow); float core = exp(-a * mix(7.5, 3.6, uLow));
+  c = mix(c, blue * mix(1.45, .95, uLow), clamp(core * mix(.70, .92, uLow), 0., 1.));                          // blue-white round the sun, truly blue when it is low
+  c += blue * exp(-a * mix(38., 16., uLow)) * mix(3.2, 1.3, uLow);
   // thin high ice cloud, almost nothing
   vec2 q = d.xz / (up + .16); float cl = sn(vec3(q * vec2(1.1, 3.2), 1.)) * .55 + sn(vec3(q * vec2(2.7, 8.), 4.)) * .3 + sn(vec3(q * vec2(6., 19.), 9.)) * .15; c *= 1. + (cl - .5) * .10 * smoothstep(.03, .3, y);
   return c;
@@ -40,7 +40,7 @@ export function createSky() {
   const u = { uSun: { value: new THREE.Vector3() }, uLow: { value: 0 }, uDisc: { value: 1 }, uFill: { value: new THREE.Vector3(1.85, 1.95, 2.10) } };
   const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: u, vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * viewMatrix * vec4(position * 9000. + cameraPosition, 1.); gl_Position = p; }',
     fragmentShader: `varying vec3 vD; uniform float uDisc; uniform vec3 uFill; ${SKY_FN}
-    void main(){ vec3 d = normalize(vD); vec3 c = marsSky(d); float a = acos(clamp(dot(d, uSun), -1., 1.)); c += mix(vec3(260., 235., 205.), vec3(26., 30., 38.), uLow) * smoothstep(.0036, .0029, a) * uDisc; if (uDisc < .5) c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .50) * uFill; gl_FragColor = vec4(c, 1.); }` });
+    void main(){ vec3 d = normalize(vD); vec3 c = marsSky(d); float a = acos(clamp(dot(d, uSun), -1., 1.)); c += mix(vec3(260., 235., 205.), vec3(26., 30., 38.), uLow) * smoothstep(.0036, .0029, a) * uDisc; if (uDisc < .5) c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .28) * uFill; gl_FragColor = vec4(c, 1.); }` });
   const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 4), m); mesh.frustumCulled = false; mesh.renderOrder = -10; mesh.name = 'sky';
   return { mesh, u };
 }
@@ -50,16 +50,16 @@ export function createLight(ctx, scene, q) {
   patchCascades();
   const sky = createSky(), el0 = { el: 0.3 }, dir = new THREE.Vector3(), AZ = Math.atan2(0.34, -0.94); scene.add(sky.mesh);
   const mk = (size, half, far, bias, nb) => { const l = new THREE.DirectionalLight(0xffffff, 5); l.castShadow = true; l.shadow.mapSize.set(size, size); Object.assign(l.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far }); l.shadow.bias = bias; l.shadow.normalBias = nb; l.shadow.radius = 1.4; scene.add(l, l.target); l.userData = { half, size, far }; return l; };
-  const sun = mk(q === 'low' ? 1024 : q === 'medium' ? 2048 : 4096, 34, 420, -0.0003, 0.02), wide = mk(2048, 230, 1100, -0.0008, 0.25); wide.shadow.autoUpdate = false; wide.shadow.needsUpdate = true;
+  const sun = mk(q === 'low' ? 1024 : q === 'medium' ? 2048 : 4096, 34, 420, -0.00001, 0.02), wide = mk(2048, 230, 1100, -0.0006, 0.10); wide.shadow.autoUpdate = false; wide.shadow.needsUpdate = true;
   // small scene for the environment light: sky over a disc of sunlit regolith
   const envScene = new THREE.Scene(), eSky = createSky(); eSky.u.uDisc.value = 0; envScene.add(eSky.mesh); const gm = new THREE.MeshBasicMaterial({ color: 0x000000 }), disc = new THREE.Mesh(new THREE.CircleGeometry(4000, 48), gm); disc.rotation.x = -Math.PI / 2; disc.position.y = -2; envScene.add(disc);
-  let probe = null, envEl = 9; const fog = { density: 0.00015, height: 900, base: -20, color: [0, 0, 0], sun: [0, 0, 0], g: 5, max: 0.97 };
+  let probe = null, envEl = 9; const fog = { density: 0.00019, height: 900, base: -20, color: [0, 0, 0], sun: [0, 0, 0], g: 5, max: 0.97 };
   const L = { sun, wide, sky, fog, dir, get el() { return el0.el; }, terrainU: null,
     async setElevation(el, force) {
       el0.el = el; dir.set(Math.cos(AZ) * Math.cos(el), Math.sin(el), Math.sin(AZ) * Math.cos(el)); const low = 1 - sstep(el, 0.085, 0.28); L.low = low;
       for (const s of [sky, eSky]) { s.u.uSun.value.copy(dir); s.u.uLow.value = low; }
       const i = 9.6 * sstep(el, -0.035, 0.12) * lerp(1, 0.38, low), c = new THREE.Color(1, 0.925, 0.815).lerp(new THREE.Color(0.95, 0.82, 0.70), low * 0.75); for (const l of [sun, wide]) { l.intensity = i; l.color.copy(c); }
-      fog.color = [lerp(0.86, 0.262, low), lerp(0.675, 0.200, low), lerp(0.50, 0.152, low)]; fog.sun = [lerp(0.46, 0.16, low), lerp(0.45, 0.215, low), lerp(0.43, 0.30, low)]; fog.g = lerp(5, 7, low);
+      fog.color = [lerp(0.82, 0.262, low), lerp(0.685, 0.200, low), lerp(0.55, 0.152, low)]; fog.sun = [lerp(0.46, 0.08, low), lerp(0.45, 0.165, low), lerp(0.43, 0.30, low)]; fog.g = lerp(5, 7, low);
       if (force || Math.abs(envEl - el) > 0.03) { envEl = el; const e = Math.max(Math.sin(el), 0) * i / Math.PI; gm.color.setRGB(0.225 * (e * c.r + 0.30), 0.170 * (e * c.g + 0.28), 0.130 * (e * c.b + 0.28)); const old = probe; probe = await ctx.engine.captureProbe(envScene, { pos: [0, 0, 0], size: 128, near: 0.1, far: 12000 }); scene.environment = probe.texture; old?.dispose(); }
     },
     n: 0, last: new THREE.Vector3(1e9, 0, 0), _place(l, c) { // snap to texels so shadow edges do not crawl

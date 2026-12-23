@@ -53,7 +53,7 @@ export const PLACES = {
       if (!l.includes('berth') && ctx.interact.items.some((i) => typeof i.label === 'function' && /^Sleep/.test(i.label()) && i.enabled?.())) l.push('berth'); return l; },
   },
   mars: {
-    flat: true, reach: 95, open: { road: 22, drive: 45, home: [4, 285, 72], pit: [62, -275, 77], down: 'r50', near: 122, behind: [-60, -470, 185, -322] },
+    flat: true, reach: 95, open: { road: 22, drive: 45, home: [4, 285, 72], pit: [62, -275, 77], mouth: [-231, 8.8], down: 'r50', near: 122, behind: [-60, -470, 185, -322] },
     names: [['Concord Field', 100, 298, { big: 1, s: 'Поле Согласия' }], ['Novy Rassvet', 152, -372, { big: 1, s: 'Новый Рассвет' }], ['Gate', 88, -328], ['Bunker', -52, 246], ['Dry Crater', -330, 50, { land: 1 }], ['Table Butte', 330, -185, { land: 1 }], ['The Dunes', -330, 330, { land: 1 }]],
     far: 420, visit: [
       { id: 'first', name: 'First landing', line: 'Two landers, 1971, parked like neighbours.', at: [150, 101, 0], near: 'ramp', r: 14 }, { id: 'wreck', name: 'Survey rover 4', line: 'Built for ninety days. It did 61 kilometres.', at: [-168, 131, 0], near: 'ramp', r: 7, is: 'survey' },

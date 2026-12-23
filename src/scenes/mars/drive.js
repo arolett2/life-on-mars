@@ -54,7 +54,7 @@ export function createDrive({ height, ground, stones, bvh = () => null, extra = 
     { const gx = height(D.p.x - 0.8, D.p.z) - height(D.p.x + 0.8, D.p.z), gz = height(D.p.x, D.p.z - 0.8) - height(D.p.x, D.p.z + 0.8), m = Math.hypot(gx, gz); if (m > 2.2) { push(D.p.x, D.p.z, gx / m, gz / m, 0.06); D.v.x += gx / m * 9 * H; D.v.z += gz / m * 9 * H; } } // on a cliff she slides down, she does not cling
     const B = bvh(); if (!B) return; b.set(D.p.x, D.p.y + 1.1, D.p.z); if (tick % 12 === 0) { const h = B.closestPointToPoint(b, hit, 0, 4.2 + D.v.length() * 0.12); D.close = !!h; } if (!D.close) return;
     for (const y of [0.92, 1.5]) for (const [x, z] of RING) { b.copy(D.p).addScaledVector(r, x).addScaledVector(f, -z).addScaledVector(u, y); if (!B.closestPointToPoint(b, hit, 0, 0.45)) continue; a.subVectors(b, hit.point); const d = a.length(), fl = Math.hypot(a.x, a.z); if (d < 1e-4 || fl < d * 0.45) continue;
-      if (near.some((s) => Math.hypot(s.x - hit.point.x, s.z - hit.point.z) < s.r * 1.4 + 0.15)) continue; push(hit.point.x, hit.point.z, a.x / fl, a.z / fl, (0.45 - d)); }
+      if (near.some((s) => s.tall > SOFT + lift && Math.hypot(s.x - hit.point.x, s.z - hit.point.z) < s.r * 1.4 + 0.15)) continue; /* a stone she has met already; a pebble beside a wall does not take the wall away */ push(hit.point.x, hit.point.z, a.x / fl, a.z / fl, (0.45 - d)); }
   }
 
   // ---- nobody gets stuck. Four motors can turn her on the spot; then she looks for the side that is open

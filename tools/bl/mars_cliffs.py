@@ -1,165 +1,189 @@
-"""Real block geometry for the cliffs of the Mars scene: beds, ledges, joints, fallen blocks. Run after mars_terrain.py (reads /tmp/r3_mars/walls.npz).
-Every bed is a ring of its own that follows a contour of the wall: hard beds are cut into blocks by joints and stand proud, soft beds are weathered back beneath them.
-Writes assets/sets/mars_cliffs.bin (gzip): u32 header length, JSON header, then int16 x,y,z (2 cm) + u8 tone, u8 cavity per vertex, then the fallen blocks as float32 x,y,z,r,seed."""
-import numpy as np, gzip, json, struct
-from scipy.ndimage import gaussian_filter as gf, gaussian_filter1d as g1, map_coordinates as mc
-D = np.load('/tmp/r3_mars/walls.npz'); H = D['h'].astype(float); OUT = '/root/w/game/assets/sets/mars_cliffs.bin'
+"""The cliffs of the Mars scene as one solid each. Run after mars_terrain.py (needs its walls.npz):
+  LOM_TMP=<dir with walls.npz> uv run --with numpy --with scipy python tools/bl/mars_cliffs.py [m0,m1,...]
+A hill is a field f(x, y, z), positive inside the rock: beds of different hardness that step back, each hard bed cut into columns by joints of its own spacing, columns that have fallen out, deep
+chutes that cut all beds, soft beds that weather back in small steps. Its surface is taken out by dual contouring, which keeps flat faces flat and corners sharp, thinned in Blender (three levels). Every
+face gets the colour of its own block, every corner the open sky it sees and the height at which the sun comes over the rock in front of it. The shader takes the normal from the face itself. Writes assets/sets/mars_cliffs.bin (gzip): u32 header length, JSON, then per part and level, each number as differences
+in byte planes: int16 x y z in 2 cm, u8 r g b as roots, u8 open sky, u8 sun horizon / .8, u8 hardness; triangles as distance from the highest vertex so far; at the end the fallen blocks as float32 x y z r seed."""
+import numpy as np, gzip, json, struct, os, sys, subprocess
+from scipy.ndimage import gaussian_filter as gf, map_coordinates as mc, label, distance_transform_edt as edt
+from scipy.spatial import cKDTree; from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
+HERE = os.path.dirname(os.path.abspath(__file__)); TMP = os.environ['LOM_TMP']; OUT = os.environ.get('OUT', HERE + '/../../assets/sets/mars_cliffs.bin'); BL = os.environ.get('BLENDER', '/Applications/Blender.app/Contents/MacOS/Blender')
+D = np.load(TMP + '/walls.npz'); H = D['h'].astype(float); AZ = np.array((-.94, .34)); AZ /= np.hypot(*AZ)
+ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 def vn(x, y, seed):
     r = np.random.default_rng(seed); a = r.random((256, 256)) * 2 * np.pi; gx, gy = np.cos(a), np.sin(a); i, j = np.floor(x).astype(int), np.floor(y).astype(int); u, v = x - i, y - j; f = lambda t: t * t * t * (t * (t * 6 - 15) + 10); fu, fv = f(u), f(v)
     g = lambda di, dj: gx[(i + di) & 255, (j + dj) & 255] * (u - di) + gy[(i + di) & 255, (j + dj) & 255] * (v - dj)
     return ((g(0, 0) * (1 - fu) + g(1, 0) * fu) * (1 - fv) + (g(0, 1) * (1 - fu) + g(1, 1) * fu) * fv) * 1.5
-ss = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
-def at(F, x, z):
-    x, z = np.asarray(x, float), np.asarray(z, float); o = mc(F, [np.clip(np.atleast_1d(z) + 800, 0, 1600), np.clip(np.atleast_1d(x) + 800, 0, 1600)], order=1); return float(o[0]) if x.ndim == 0 else o
+VOL = gf(np.random.default_rng(5).standard_normal((64, 64, 64)), .75, mode='wrap'); VOL = (VOL / VOL.std()).astype('f4')
+def n3(x, y, z, s, k=0.): return mc(VOL, [np.asarray(x, 'f4').ravel() / s + 7 * k + 200, np.asarray(y, 'f4').ravel() / s + 3 * k + 200, np.asarray(z, 'f4').ravel() / s + 11 * k + 200], order=1, mode='grid-wrap').reshape(np.shape(x)) * .5
+at = lambda F, x, z, o=1: mc(F, [np.clip(np.asarray(z) + 800, 0, 1600), np.clip(np.asarray(x) + 800, 0, 1600)], order=o, mode='nearest')
 
-def contours(F, lv):
-    """marching squares, polylines in world metres with the high side on the left"""
-    ys, xs = np.where(np.abs(F - lv) < 6); y0, y1, x0, x1 = max(ys.min() - 2, 0), min(ys.max() + 2, 1599), max(xs.min() - 2, 0), min(xs.max() + 2, 1599); G = F[y0:y1 + 1, x0:x1 + 1] - lv; G = np.where(G == 0, 1e-6, G); S = G > 0
-    code = S[:-1, :-1] * 1 + S[:-1, 1:] * 2 + S[1:, 1:] * 4 + S[1:, :-1] * 8; seg = {}
-    E = {1: [(3, 0)], 2: [(0, 1)], 3: [(3, 1)], 4: [(1, 2)], 5: [(3, 0), (1, 2)], 6: [(0, 2)], 7: [(3, 2)], 8: [(2, 3)], 9: [(2, 0)], 10: [(0, 1), (2, 3)], 11: [(2, 1)], 12: [(1, 3)], 13: [(1, 0)], 14: [(0, 3)]}
-    def key(j, i, e): return (j, i, 0) if e == 0 else (j, i + 1, 1) if e == 1 else (j + 1, i, 0) if e == 2 else (j, i, 1)
-    for j, i in zip(*np.where((code > 0) & (code < 15))):
-        for a, b in E[int(code[j, i])]: seg[key(j, i, a)] = key(j, i, b)
-    def pt(k):
-        j, i, v = k; a = G[j, i]
-        if v: t = a / (a - G[j + 1, i]); return (i + x0 - 800., j + t + y0 - 800)
-        t = a / (a - G[j, i + 1]); return (i + t + x0 - 800, j + y0 - 800.)
-    out = []; starts = set(seg) - set(seg.values())
-    while seg:
-        k = starts.pop() if starts else next(iter(seg)); 
-        if k not in seg: continue
-        L = [k]; 
-        while L[-1] in seg: L.append(seg.pop(L[-1]))
-        P = np.array([pt(q) for q in L]); closed = L[0] == L[-1]
-        if len(P) > 12: out.append((P, closed))
-    return out
-def resample(P, closed, step, sm):
-    P = np.stack([g1(P[:-1, k] if closed else P[:, k], sm, mode='wrap' if closed else 'nearest') for k in (0, 1)], 1)
-    if closed: P = np.vstack([P, P[:1]])
-    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(P, axis=0).T))]); n = max(int(s[-1] / step), 4); q = np.linspace(0, s[-1], n + 1); return np.stack([np.interp(q, s, P[:, 0]), np.interp(q, s, P[:, 1])], 1), q
+# (thickness, hard, step back at its top, colour) from the foot up
+RED, PALE, TAN, DARK, GREY, UMBER = (.215, .112, .066), (.350, .238, .158), (.285, .172, .104), (.098, .076, .066), (.160, .124, .104), (.165, .092, .058)
+BUTTE = [(3.2, 1, .2, UMBER), (1.5, 0, .7, TAN), (4.4, 1, .3, RED), (.5, 0, .1, PALE), (1.4, 1, .2, UMBER), (2.8, 0, 1.7, PALE), (2.8, 1, .2, RED), (12.2, 1, .7, UMBER), (.7, 0, .2, PALE), (2.0, 1, .4, GREY), (3.4, 0, 1.9, TAN), (.9, 1, .2, RED), (.5, 0, .2, PALE), (5.4, 1, .4, DARK), (1.1, 1, 0, DARK)]
+PITS = [(2.1, 1, .3, UMBER), (.8, 0, .2, PALE), (1.4, 1, .2, RED), (2.6, 1, .5, UMBER), (1.0, 0, .3, TAN), (1.7, 1, .2, GREY), (.5, 0, .1, PALE), (3.1, 1, .4, RED), (.8, 0, .3, PALE), (1.3, 1, .2, UMBER), (2.0, 1, .3, RED), (.6, 0, .2, TAN), (1.5, 1, .2, GREY), (2.2, 1, .1, UMBER), (1.2, 0, .1, TAN), (1.6, 1, 0, DARK)]
 
-strips = []; fallen = []
-def bed(P, closed, y0, y1, hard, r, F, o, ledge, seed, keep=None, clip=None, wmul=1., rowm=1., hang=0., wild=1.):
-    """one bed along the polyline P. y0,y1 bottom and top. ledge: how far its top runs back into the hill"""
-    P, S = resample(P, closed, .5, 2.2 if hard else 3.); th = y1 - y0; T = np.gradient(P, axis=0)
-    if closed: T[0] = T[-1] = P[1] - P[-2]
-    T /= np.linalg.norm(T, axis=1)[:, None] + 1e-9; N = np.stack([T[:, 1], -T[:, 0]], 1); mid = P[len(P) // 3]; nn = N[len(P) // 3]
-    if at(F, *(mid + nn * 2)) > at(F, *(mid - nn * 2)): N = -N                     # outward = downhill
-    flip = (T[len(P) // 3, 0] * N[len(P) // 3, 1] - T[len(P) // 3, 1] * N[len(P) // 3, 0]) > 0
-    look = lambda q: (np.stack([np.interp(q, S, P[:, 0]), np.interp(q, S, P[:, 1])], 1), np.stack([np.interp(q, S, N[:, 0]), np.interp(q, S, N[:, 1])], 1))
-    q = [0.]                                                                     # joints: spacing goes with the thickness of the bed
-    while q[-1] < S[-1]: q.append(q[-1] + max(.8, min(th * float(np.exp(r.normal(-.15 if th < 7 else -1.05, .62))), 10.) * wmul))
-    q = np.array(q[:-1] + [S[-1]]); 
-    if th > 9: q = np.concatenate([q[:-1][r.random(len(q) - 1) < .92], q[-1:]])
-    if len(q) < 3: return
-    if q[-1] - q[-2] < .7: q = np.delete(q, -2)
-    B, w = len(q) - 1, np.diff(q); cq = (q[1:] + q[:-1]) / 2; C, CN = look(cq)
-    # master fractures cut several beds at one place, buttresses stand out over the whole height
-    mf = np.abs(vn(C[:, 0] / 15 + 3, C[:, 1] / 15, seed + 40)); slump = ss(.12, .30, vn(C[:, 0] / 22 + 9, C[:, 1] / 22, seed - (0 if hard else 7) + 47)); master = mf < .06
-    off = vn(C[:, 0] / 9, C[:, 1] / 9, seed - (0 if hard else 7) + 41) * 1.5 - slump * hang * 3.2 + r.normal(0, .16 + .055 * min(th, 6), B) * wild
-    gone = r.random(B) < (.06 + .30 * slump); off = np.where(gone, off - r.uniform(.6, 1.7, B), off); off = np.where(master, off - 3.6, off) if hard else off * .4
-    tone = np.clip(r.normal(.5, .15, B) + .14 * vn(C[:, 0] / 6, C[:, 1] / 6, seed + 44), 0, 1)
-    ok = np.ones(B, bool) if keep is None else keep(C[:, 0], C[:, 1], r)
-    if ledge > 6: ok = ok & (slump < .05) & ~gone & ~master
-    slant = r.normal(0, .15, B + 1) * (1.1 if th < 7 else .8) * wild ** .7; slant[0] = slant[-1] = 0
-    if hard and o != 'cr':                                                       # a dark core behind the blocks, so that no gap shows the sky
-        nq = max(int(S[-1] / 3.), 8); u = np.linspace(0, S[-1], nq + 1); Q, QN = look(u); k2 = np.ones(nq + 1, bool) if keep is None else keep(Q[:, 0], Q[:, 1], r)
-        d = np.interp(u, cq, g1(np.minimum(off, 0), 1.2))[:, None] - np.array([[4.6, 3.1, 3.1]]); yy = np.array([y1 - .1, y1 - .35, y0 - .3])
-        if closed: d[-1] = d[0]
-        X = Q[:, 0:1] + QN[:, 0:1] * d; Z = Q[:, 1:2] + QN[:, 1:2] * d; Y = np.broadcast_to(yy, X.shape).copy()
-        if clip is not None: Y = np.minimum(Y, clip(X, Z) - .3)
-        if k2.all(): strips.append((o, X, Y, Z, np.full(X.shape, .3), np.full(X.shape, .35), flip))
-    if hard:
-        rows = max(2, int(round(th / 1.7 * rowm))); g = np.minimum(.05 + .10 * r.random(B + 1) ** 2 * min(th, 5) ** .5, w.min()); 
-        for b in range(B):                                                       # each block is its own grid: joint side, front, joint side
-            if not ok[b]: continue
-            top, bot = y1, y0; Y1 = top + (r.uniform(-.12, .05) - (r.random() < .16) * r.uniform(.2, .45)) * min(th, 3) * .5
-            if clip is not None:
-                Y1 = min(Y1, float(clip(*C[b])) - .05)
-                if Y1 - bot < .35: continue
-            nc = 2 + int(min(w[b] / 1.8 * rowm, 4)); a, e = q[b] + g[b] * .5, q[b + 1] - g[b + 1] * .5; ch = min(.10 + .16 * r.random(), w[b] * .2); u = np.linspace(a + ch, e - ch, nc); u[1:-1] += r.uniform(-.25, .25, nc - 2) * (w[b] / nc)
-            uu = np.concatenate([[a, a], u, [e, e]]); back = np.concatenate([[-2.4, -ch], np.zeros(nc), [-ch, -2.4]]); tilt = r.normal(0, .07) * (uu - cq[b])
-            ct = min(.08 + .30 * r.random() ** 2, th * .2); yy = np.concatenate([[Y1, Y1, Y1 - ct * .8], np.linspace(Y1 - ct * .8, bot + .06, rows + 1)[1:], [bot, bot]]); by = np.concatenate([[-ledge, -ct, 0.], np.zeros(rows), [-.10, -1.8]]); lean = -.035 * (yy - bot) + r.normal(0, .02) * (yy - bot)
-            m, n = len(uu), len(yy); fr = np.clip((uu - a) / (e - a + 1e-6), 0, 1)[:, None]; sh = (slant[b] * (1 - fr) + slant[b + 1] * fr) * (yy[None] - (bot + Y1) / 2); us = np.clip(uu[:, None] + sh, 0, S[-1]); q_, n_q = look(us.ravel()); QX, QZ, NX, NZ = (k_.reshape(m, n) for k_ in (q_[:, 0], q_[:, 1], n_q[:, 0], n_q[:, 1])); d = off[b] + back[:, None] + by[None] + tilt[:, None] + lean[None]
-            am = .05 + .035 * min(th, 6); chip = r.normal(0, am, (m, n)); chip[:, [0, -1]] = 0; chip[[0, -1]] = 0
-            for _ in range(2): cu, cy = r.uniform(a, e), r.uniform(bot, Y1); rad = r.uniform(.3, .8) * min(th, w[b]) * .5; chip -= np.clip(1 - np.hypot(uu[:, None] - cu, yy[None] - cy) / rad, 0, 1) * rad * .35  # spalls
-            ed = np.minimum(uu - a, e - uu)[:, None]; chip -= .30 * min(w[b], 3) * .33 * np.clip(1 - ed / (.28 * w[b]), 0, 1) ** 2 * (back[:, None] > -.5)    # weathered round towards the joints
-            Y = np.broadcast_to(yy, (m, n)) + r.normal(0, .05, (m, n)) * ((np.arange(n) > 0) & (np.arange(n) < n - 1))
-            for side in (0, 1):                                                  # a corner knocked off
-                if r.random() < .42 * wild: cw, ck = r.uniform(.2, .6) * w[b], r.uniform(.15, .6) * min(th, 5); f_ = np.clip(1 - (uu - a if side == 0 else e - uu) / cw, 0, 1)[:, None]; g_ = np.clip(1 - (Y1 - yy) / ck, 0, 1)[None]; Y = Y - f_ * g_ * ck * .75; chip = chip - f_ * g_ * min(ck, 1.5) * .7
-            d = np.maximum(d + chip, -ledge); X = QX + NX * d; Z = QZ + NZ * d
-            if ledge > 6: Y[:, 0] -= 1.3
-            if clip is not None: Y[:, 0] = np.minimum(Y[:, 0], clip(X[:, 0], Z[:, 0]) - .1)
-            cav = np.ones((m, n)); cav[[0, -1]] = .12; cav[[1, -2]] = .62; cav[:, -1] = .15; cav[:, -2] *= .55; cav[:, 0] = .75; cav *= .55 if master[b] else .8 if gone[b] else 1
-            strips.append((o, X, Y, Z, np.full((m, n), tone[b]), cav, flip))
-        if o == 'm0' or o == 'm1': pass
-    else:                                                                        # soft bed: one weathered slope, runs of debris at its foot
-        nq = max(int(S[-1] / (1.5 / rowm)), 8); u = np.linspace(0, S[-1], nq + 1); Q, QN = look(u); rows = max(3, int(th / .8 * rowm) + 2); v = np.linspace(0, 1, rows); prof = -1.25 + .95 * (1 - v) ** 2.2 * min(th, 3) / 1.6; ok2 = np.ones(nq + 1, bool) if keep is None else keep(Q[:, 0], Q[:, 1], r)
-        n1 = vn(Q[:, 0] / 3.1, Q[:, 1] / 3.1, seed + 45)[:, None] * .55 + vn(Q[:, 0] / 9, Q[:, 1] / 9, seed - 7 + 41)[:, None] * .9 - (ss(.12, .30, vn(Q[:, 0] / 22 + 9, Q[:, 1] / 22, seed - 7 + 47)) * hang * 3.0)[:, None]; d = prof[None] + n1 * (1 - .5 * v[None]) + r.normal(0, .17, (nq + 1, rows)); yy = y1 + .25 - (th + .5) * (1 - v)
-        if closed: d[-1] = d[0]
-        X = Q[:, 0:1] + QN[:, 0:1] * d; Z = Q[:, 1:2] + QN[:, 1:2] * d; Y = np.broadcast_to(yy, X.shape).copy()
-        if clip is not None: Y = np.minimum(Y, clip(X, Z) - .2)
-        cav = np.broadcast_to(.30 + .70 * (1 - v) ** .7, X.shape); sel = slice(None, None, -1); strips.append((o, X[:, sel], Y[:, sel], Z[:, sel], np.full(X.shape, .06), cav[:, sel].copy(), flip))
+class Course:
+    """one sheet of rock between two partings, cut into blocks by two sets of joints. A block stands or has fallen out as a whole, so every face is flat and every corner sharp"""
+    def __init__(c, y0, y1, hard, col, ang, su, sv, box, r, share=None):
+        c.y0, c.y1, c.hard, c.col = y0, y1, hard, np.array(col); c.ca, c.sa = np.cos(ang), np.sin(ang); q = np.array([(x * c.ca + z * c.sa, z * c.ca - x * c.sa) for x in box[:2] for z in box[2:]]); c.e = []
+        for k, sz in enumerate((su, sv)):
+            lo, hi = q[:, k].min() - 6, q[:, k].max() + 6; n = int((hi - lo) / sz * 1.9) + 4; w = np.clip(sz * np.exp(r.normal(0, .48, n)), sz * .35, sz * 2.6); e = lo + np.cumsum(w); c.e.append(np.concatenate([[lo], e[e < hi], [hi]]))
+        if share is not None: c.e = share.e
+        c.n = n = (len(c.e[0]) - 1, len(c.e[1]) - 1); size = (su * sv) ** .5; own = np.clip(size * .05, .03, .18); c.inset = np.abs(r.normal(0, own, n)); c.tilt = r.normal(0, .045, n); c.tone = r.normal(1, .055, n) * r.uniform(.90, 1.10); c.young = r.random(n); c.noise = r.normal(0, 1, n); c.gone = r.random(n); c.miss = .06
+        th = y1 - y0; c.cut = []                                                 # corners and edges that broke off: planes across the block
+        for _ in range(3): a = r.uniform(0, 6.283, n); up = r.uniform(-.5, 1.1, n); L = np.sqrt(1 + up * up); hu, hv = (np.diff(e) / 2 for e in c.e); nx, nz = np.cos(a), np.sin(a); reach = np.abs(nx) * hu[:, None] + np.abs(nz) * hv[None] + np.abs(up) * th / 2; c.cut.append((nx / L, up / L, nz / L, (reach - r.exponential(.09 * min(size, 2.6), n) - (r.random(n) < .07) * .45 * size) / L))
+        c.gap = [np.where(r.random(len(e)) < .22, r.uniform(.10, .38, len(e)), 0.) for e in c.e]
+    def mid(c): u, v = ((e[1:] + e[:-1]) / 2 for e in c.e); U, V = np.meshgrid(u, v, indexing='ij'); return U * c.ca - V * c.sa, U * c.sa + V * c.ca
+    def at(c, x, z): u, v = x * c.ca + z * c.sa, z * c.ca - x * c.sa; i = np.clip(np.searchsorted(c.e[0], u, 'right') - 1, 0, c.n[0] - 1); j = np.clip(np.searchsorted(c.e[1], v, 'right') - 1, 0, c.n[1] - 1); return i, j, u, v
+    def field(c, x, y, z, deep):
+        i, j, u, v = c.at(x, z); K = np.pad(c.keep, 1); I = np.pad(c.inset, 1); T = np.pad(c.tilt, 1); own = K[i + 1, j + 1]; ym = y - (c.y0 + c.y1) / 2; inn, out = np.full(len(x), 3.), np.full(len(x), 3.); mine = I[i + 1, j + 1] - T[i + 1, j + 1] * ym
+        for d, a, b in ((u - c.e[0][i], -1, 0), (c.e[0][i + 1] - u, 1, 0), (v - c.e[1][j], 0, -1), (c.e[1][j + 1] - v, 0, 1)):
+            k = K[i + 1 + a, j + 1 + b]; inn = np.where(k, inn, np.minimum(inn, d - mine)); out = np.where(k, np.minimum(out, d + I[i + 1 + a, j + 1 + b] - T[i + 1 + a, j + 1 + b] * ym), out)
+        g = np.minimum(np.minimum(u - c.e[0][i] - c.gap[0][i], c.e[0][i + 1] - u - c.gap[0][i + 1]), np.minimum(v - c.e[1][j] - c.gap[1][j], c.e[1][j + 1] - v - c.gap[1][j + 1])); inn = np.minimum(inn, np.where((c.gap[0][i] + c.gap[0][i + 1] + c.gap[1][j] + c.gap[1][j + 1]) > 0, np.maximum(g, deep - 2.4), 3.))
+        U, V = u - (c.e[0][i] + c.e[0][i + 1]) / 2, v - (c.e[1][j] + c.e[1][j + 1]) / 2
+        for nx, ny, nz, h in c.cut: inn = np.minimum(inn, np.maximum(h[i, j] - nx[i, j] * U - ny[i, j] * ym - nz[i, j] * V, deep - 2.2))
+        inn = np.minimum(inn, c.gx[i, j] * (x - c.X[i, j]) + c.gz[i, j] * (z - c.Z[i, j]) + c.face[i, j] + c.tilt[i, j] * ym)      # the weathered front of the block runs along the wall
+        return np.where(own, inn, -out), i * c.n[1] + j
 
-def stack(r, y0, y1, spec):
-    """(share, hard, inset step) from the foot up -> list of beds"""
-    tot = sum(s for s, *_ in spec); o = []; y = y0; I = 0.
-    for s, hard, step in spec: t = (y1 - y0) * s / tot; o.append((y, y + t, hard, I)); y += t; I += step
-    return o
-rr = np.random.default_rng(404)
-BUTTE = [(3.4, 1, .3), (1.3, 0, .5), (4.6, 1, .3), (.35, 0, .2), (1.3, 1, .25), (2.3, 0, 1.6), (3.0, 1, .1), (11.5, 1, .5), (.5, 0, .3), (2.0, 1, .4), (3.0, 0, 1.6), (.9, 1, .2), (.3, 0, .15), (6.2, 1, .5), (1.1, 1, 0)]
-for i, k in enumerate(['m0', 'm1', 'm2', 'm3', 'm4']):
-    t = D[k + '_t'].astype(float); y0, y1, seed, c = float(D[k + '_base']) - 3.5, float(D[k + '_top']), int(D[k + '_seed']), D[k + '_c']; r = np.random.default_rng(seed); spec = BUTTE if i == 0 else [(s * r.uniform(.7, 1.4), a, b) for s, a, b in (BUTTE if y1 - y0 > 45 else BUTTE[2:])]
-    lod = 1. if i == 0 else .6; wm = 1. if i == 0 else .9; tb = gf(t, 1.0)
-    # alcoves and buttresses shared by all beds of this hill
-    zz, xx = np.mgrid[0:1601, 0:1601] - 800.; tb = tb + 2.6 * vn(xx / 15, zz / 15, seed + 60) + 2.2 * np.abs(vn(xx / 24, zz / 24, seed + 61)) * 2; tb = gf(tb, 2.6) + (0 if i == 0 else 2.2 * vn(xx / 11, zz / 11, seed + 62))   # no spur thinner than a few blocks
-    for n_, (a, b, hard, I) in enumerate(stack(r, y0, y1, spec)):
-        last = n_ == len(spec) - 1
-        for P, cl in contours(tb, 1. + I * (1. if i == 0 else .45)):
-            if len(P) > 60: bed(P, cl, a, b, hard, r, tb, k, 9. if last else 5.5, seed + (0 if hard else 7), wmul=wm, rowm=lod, hang=n_ / len(spec) * (1. if i == 0 else 1.5), wild=1. if i == 0 else 2.)
-    # fallen blocks: biggest near the wall, some that rolled far
-    L = max(contours(tb, 0), key=lambda q: len(q[0]))[0]; per = len(L); n = int(per * (2.6 if i == 0 else .9)); idx = r.integers(0, per, n); gz, gx = np.gradient(gf(t, 3)); dist_ = r.exponential(13, n) ; x = L[idx, 0] - at(gx, L[idx, 0], L[idx, 1]) * dist_; z = L[idx, 1] - at(gz, L[idx, 0], L[idx, 1]) * dist_; clump = vn(x / 17, z / 17, seed + 70)
-    rad = np.minimum(.55 * (1 - r.random(n) * .999) ** (-1 / 1.7), 3.4 if i == 0 else 4.2) * (1 + .5 * clump); f = (clump > -.18) & (rad > .3); fallen += [(x[j], float(at(H, x[j], z[j])), z[j], rad[j], r.random()) for j in np.where(f)[0]]
-# the pit in front of the city and the cutting that leads down to it
-t = D['pit_t'].astype(float); surf = D['pit_surf'].astype(float); por = D['pit_portal']; r = np.random.default_rng(97); y = -14.6; n_ = 0; zone = D['pit_zone']
-clip = lambda x, z: at(surf, x, z); keepP = lambda x, z, r: (np.abs(x - 60) > 17.2) | (z > -325); keepQ = lambda x, z, r: keepP(x, z, r) & (z < -204) & (at(zone, x, z) > .5)
-for thk, hard, step in [(2.1, 1, .3), (.8, 0, .2), (1.4, 1, .2), (2.6, 1, .5), (1.0, 0, .3), (1.7, 1, .2), (.5, 0, .1), (3.1, 1, .4), (.8, 0, .3), (1.3, 1, .2), (2.0, 1, .3), (.6, 0, .2), (1.5, 1, .2), (2.2, 1, .1), (1.2, 0, .1), (1.6, 1, 0)]:
-    for P, cl in contours(t, .3 + n_):
-        if len(P) > 30:
-            # only the stretch round the pit and the cutting
-            f = keepQ(P[:, 0], P[:, 1], r); br = np.where(np.diff(f.astype(int)) != 0)[0] + 1
-            for a in np.split(np.arange(len(P)), br):
-                if f[a[0]] and len(a) > 14: bed(P[a], False, y, y + thk, hard, r, t, 'pit', 5., 97 + (0 if hard else 7), clip=clip, rowm=.8)
-    y += thk; n_ += step
-# broken ledges in the upper wall of the big crater
-C = D['cr'].astype(float); hs = gf(H, 1.6); r = np.random.default_rng(51)
-for lv, thk in [(-6.5, .8), (-4.2, 1.1), (-1.6, .7), (.6, 1.5), (2.7, .9), (4.6, 1.3)]:
-    k = lambda x, z, r, lv=lv: (at(C, x, z) > .55) & (at(C, x, z) < .985) & (vn(x / 21 + lv, z / 21, 77) > -.02 + .05 * abs(lv - 1)) & (r.random(np.shape(x)) < .84)
-    F = np.where((C > .4) & (C < 1.0), hs, -99.)
-    for P, cl in contours(F, lv):
-        ok = at(C, P[:, 0], P[:, 1]); 
-        if len(P) > 25 and np.median(ok) < .985: bed(P, cl, lv - thk * .75, lv + thk * .25, 1, r, hs, 'cr', 2.6, 51, keep=k, rowm=.8)
-A = r.random(420) * 6.283; ed = np.array([(-330 + np.cos(a) * 105 * q, 60 + np.sin(a) * 105 * q) for a, q in zip(A, 1 + r.normal(0, .16, 420))]); cc = at(C, ed[:, 0], ed[:, 1]); cl_ = vn(ed[:, 0] / 19, ed[:, 1] / 19, 78); rad = np.minimum(.35 * (1 - r.random(420) * .999) ** (-1 / 1.8), 2.3)
-for j in np.where((cc > .6) & (cc < 1.35) & (cl_ > 0) & (np.hypot(ed[:, 0] + 226, ed[:, 1] - 62) > 6))[0]: fallen.append((ed[j, 0], float(at(H, *ed[j])), ed[j, 1], rad[j], r.random()))
+class Solid:
+    def __init__(s, name, h, spec, seed, t, base, top, keep=None, clip=None, big=1., back=1., lens=None):
+        """t(x, z): metres into the hill; the wall stands at t = 1 at its foot. lens: separate ledges in a slope instead of a wall"""
+        s.h, s.name, s.t, s.keep, s.top, s.clip, s.lens, s.seed, s.big, s.back = h, name, t, keep, top, clip, lens, seed, big, back; r = np.random.default_rng(seed); wall = lens is None
+        zs, xs = np.where((t > -7) & (t < 17)) if wall else np.where(lens['on']); x0, x1, z0, z1 = xs.min() - 802, xs.max() - 798, zs.min() - 802, zs.max() - 798; ybot = base - 1.; ytop = (top + 2.2 if np.isscalar(top) else 4.) if wall else top; s.o = np.array((x0, ybot, z0), float); s.gx, s.gz, s.gy = np.arange(x0, x1, h), np.arange(z0, z1, h), np.arange(ybot, ytop, h); box = (x0, x1, z0, z1); main = r.uniform(0, 1.57); s.C = []; I = 0.
+        if wall:
+            tot = (top if np.isscalar(top) else 1.8) - base; k = tot / sum(b_[0] for b_ in spec); y = base - 6.
+            for n, (th, hard, step, col) in enumerate(spec):
+                y1 = (base if n == 0 else y) + th * k; y1 = y1 + 8 if n == len(spec) - 1 else y1; T_ = y1 - y; m = max(1, int(round(T_ / r.uniform(1.7, 3.2)))) if hard else max(1, int(round(T_ / r.uniform(.7, 1.1)))); cut = np.sort(r.uniform(.12, .88, m - 1)) if m < 4 else (np.arange(1, m) + r.uniform(-.3, .3, m - 1)) / m; ys = y + T_ * np.concatenate([[0], cut, [1]]); first = None; size = np.clip((T_ if hard else .9) * r.uniform(.55, .95), 1.5, 4.6) if hard else r.uniform(1.5, 2.6); ang = main + r.normal(0, .09)
+                for q in range(m):
+                    c = Course(ys[q], ys[q + 1], hard, col, ang, size, size * r.uniform(.7, 1.35), box, r, first if hard and r.random() < .8 else None); c.I = I + (step * back * (q + 1) / m * (1.5 if not hard else 1)) + (r.uniform(0, .25) if q else 0);
+                    if first is not None and c.e is first.e: c.noise = .8 * first.noise + .6 * c.noise; c.inset = .6 * first.inset + .5 * c.inset; c.tilt = first.tilt; c.gone = np.where(first.gone < .06, first.gone, c.gone)
+                    first = first or c; s.C.append(c)
+                I += step * back * (1.5 if not hard else 1); y = y1
+        else:
+            for lv, th, col in spec:
+                y = lv - th / 2; m = 1 + (th > 1.2); ys = y + th * np.linspace(0, 1, m + 1) + np.concatenate([[0], r.uniform(-.1, .1, m - 1), [0]]); ang = main + r.normal(0, .5)
+                for q in range(m): c = Course(ys[q], ys[q + 1], 1, col, ang + r.normal(0, .05), 1.0 + th * r.uniform(.4, 1.), 1.0 + th * r.uniform(.4, 1.), box, r); c.I = .25 * q; c.lv = lv; s.C.append(c)
+        if wall: # the ground rises hidden behind the wall: at every level the rock has to stand in front of it
+            i0, i1, j0, j1 = int(z0 + 800) - 20, int(z1 + 800) + 20, int(x0 + 800) - 20, int(x1 + 800) + 20; i0, j0 = max(i0, 0), max(j0, 0); G_ = np.where(t > 1.2, H, -99.)[i0:i1, j0:j1]; X_, Z_ = np.meshgrid(np.arange(j0, min(j1, 1601)) - 800., np.arange(i0, min(i1, 1601)) - 800.); BD = s.bend(X_, Z_)
+            for c in s.C: m_ = G_ > c.y0 - .3 + BD; c.E = np.full(t.shape, -40., 'f4'); c.E[i0:i1, j0:j1] = gf(edt(m_) - edt(~m_), 1.1) if m_.any() else -40.
+        for n, c in enumerate(s.C):                                               # which blocks still stand, and where each has its front
+            X, Z = c.mid(); hu, hv = (np.diff(e) * .5 for e in c.e); size = float(np.mean(hu) + np.mean(hv)); k_ = .8; f = lambda a, b_: s.depth(X + a, Z + b_, c); c.gx, c.gz = (f(k_, 0) - f(-k_, 0)) / (2 * k_), (f(0, k_) - f(0, -k_)) / (2 * k_); L = np.hypot(c.gx, c.gz) + 1e-6; m_ = np.clip(1 / L, .3, 1.6); c.gx = c.gx * m_; c.gz = c.gz * m_
+            c.face = np.clip(f(0, 0) * np.minimum(m_, 1.), -30, 30) - c.noise * min(size * .075, .24) - (c.gone < c.miss) * np.minimum(size * r.uniform(.35, .9, c.n), 1.0) + .12; c.X, c.Z = X, Z; g = np.abs(c.gx * c.ca + c.gz * c.sa) * hu[:, None] + np.abs(c.gz * c.ca - c.gx * c.sa) * hv[None]; c.keep = c.face + g > .22 # some of its stone is inside the hill
+        X, Z = np.meshgrid(s.gx, s.gz, indexing='ij'); s.on = (at(t, X, Z) > -7) & (at(t, X, Z) < 17) if wall else at(lens['on'].astype(float), X, Z) > .5; x, z = X[s.on], Z[s.on]; print(name, X.shape, len(s.gy), 'columns', len(x), 'courses', len(s.C), flush=True)
+        s.F = np.full((*X.shape, len(s.gy)), -3., 'f4'); f = np.empty((len(x), len(s.gy)), 'f4')
+        for a in range(0, len(x), 6000): xx, yy = np.broadcast_arrays(x[a:a + 6000, None], s.gy[None]); f[a:a + 6000] = s.value(xx.ravel(), yy.ravel(), np.broadcast_to(z[a:a + 6000, None], xx.shape).ravel()).reshape(xx.shape)
+        s.F[s.on] = f; far = at(t, X, Z) >= 17 if wall else np.zeros(X.shape, bool)
+        if wall: s.F[far] = np.where(s.gy[None] < (top if np.isscalar(top) else 0.), 3., -3.); lb, k_ = label(s.F > 0); ok = np.zeros(k_ + 1, bool); ok[np.unique(lb[:, :, :3])] = True; ok[np.unique(lb[far])] = True; ok[0] = True; s.F[~ok[lb]] = -.6  # nothing hangs in the air
+    def bend(s, x, z): q = lambda k, m, S: vn(x / m + k, z / m - k, s.seed + S); return (1.7 * q(6, 58, 68) + .7 * q(3, 19, 69) + .2 * q(2, 6, 70)) * s.back if s.lens is None else .9 * q(1, 40, 11) + .3 * q(4, 11, 12)
+    def depth(s, x, z, c):
+        q = lambda k, m, S: vn(x / m + k, z / m - k, s.seed + S)
+        if s.lens is not None: return (at(s.lens['h'], x, z) - s.bend(x, z) - c.y0 - .35 * (c.y1 - c.y0)) / at(s.lens['s'], x, z) - c.I - 9 * (1 - ss(-.06, .10, vn(x / 24 + c.lv * 3, z / 24, 77) + .5 * vn(x / 8, z / 8 + c.lv, 78)))
+        t0 = at(s.t, x, z); ch = np.abs(q(7, 19, 64) + .25 * q(8, 6, 65)); chute = (1 - ss(.0, .06, ch)) * ss(-.1, .15, q(9, 40, 66)); slump = ss(.10, .34, q(4, 26, 67)); hgt = np.clip((c.y0 - s.C[0].y1) / max(s.C[-1].y0 - s.C[0].y1, 1), 0, 1)
+        d = t0 + (2.3 * q(3, 34, 60) + 2.1 * q(1, 15, 61) + .8 * q(2, 7, 62)) * s.big - 1.6 * s.big * np.abs(q(5, 22, 63)) - .4 - c.I * .8 - 3.0 * chute * (.3 + .7 * hgt) * s.big ** .5 - 2.2 * slump * hgt * s.big; e = at(c.E, x, z) + 1.1 + .35 * c.hard + .5 * q(12, 9, 73) + .4 * q(13, 3.5, 74); k = np.clip(.5 + .5 * (e - d) / 1.2, 0, 1)
+        return d * (1 - k) + e * k + 1.2 * k * (1 - k) * .5
+    def value(s, x, y, z, who=False):
+        yb = y - s.bend(x, z); F = np.full(len(x), -3.); W = np.full(len(x), -1); t0 = at(s.t, x, z) if s.lens is None else 0 * x; wob = .07 * np.abs(n3(x, y, z, 2.6, 2))
+        for n, c in enumerate(s.C):
+            m = np.where((yb > c.y0 - .12) & (yb < c.y1 + .12))[0]
+            if not len(m): continue
+            dp = s.depth(x[m], z[m], c); f, b = c.field(x[m], yb[m], z[m], dp); f = np.minimum(f - wob[m], np.minimum(c.y1 + .06 - yb[m], yb[m] - c.y0 + .06)); up = f > F[m]; k = m[up]; F[k] = f[up]; W[k] = n * 2000000 + b[up]
+        if s.lens is None:
+            q = lambda k, m, S: vn(x / m + k, z / m - k, s.seed + S); tp = s.top + .15 + .9 * q(2, 9, 71) + .4 * q(3, 3.3, 72) if np.isscalar(s.top) else np.minimum(at(s.clip, x, z) - .06, 3.) - .25 * np.abs(q(5, 4, 72)); F = np.minimum(F, tp - y); g = np.minimum((np.where(t0 > 2.5, at(H, x, z), -99.) - .25 - y) * .7, t0 - 2.5); W[g > F] = -2; F = np.maximum(F, g)       # whatever stands steep in the ground itself is rock too
+        return (np.clip(F, -3, 3), W) if who else np.clip(F, -3, 3)
+    def colour(s, W, P):
+        C = np.tile(np.array(UMBER), (len(W), 1)) * 1.; hd = np.ones(len(W)); young = np.zeros(len(W))
+        for n in np.unique(W[W >= 0] // 2000000): c = s.C[n]; m = np.where(W // 2000000 == n)[0]; b = W[m] % 2000000; i, j = b // c.n[1], b % c.n[1]; y = c.young[i, j] > .93; C[m] = c.col * c.tone[i, j][:, None]; C[m[y]] = C[m[y]] * .70 + np.array((.300, .188, .118)) * .30; hd[m] = c.hard * np.where(y, .45, 1.)
+        return np.clip(C, .02, .6), hd
+    def look(s, A, P, order=1): return mc(A, [(P[:, 0] - s.o[0]) / s.h, (P[:, 2] - s.o[2]) / s.h, (P[:, 1] - s.o[1]) / s.h], order=order, mode='nearest')
+    def mesh(s):
+        """surface nets: one vertex in every cell that the surface goes through"""
+        F = s.F; S = F > 0; n = F.shape; cnt = np.zeros([k - 1 for k in n], 'i1'); 
+        for a in (0, 1):
+            for b in (0, 1):
+                for c in (0, 1): cnt += S[a:n[0] - 1 + a, b:n[1] - 1 + b, c:n[2] - 1 + c]
+        act = np.argwhere((cnt > 0) & (cnt < 8)); idx = np.full(cnt.shape, -1, 'i4'); idx[tuple(act.T)] = np.arange(len(act)); acc = np.zeros((len(act), 3)); num = np.zeros(len(act)); ata = np.zeros((len(act), 3, 3)); atb = np.zeros((len(act), 3)); K = [(a, b, c) for a in (0, 1) for b in (0, 1) for c in (0, 1)]
+        ev = lambda q: np.concatenate([s.value(*(q[i:i + 400000, k] * s.h + s.o[j] for k, j in ((0, 0), (2, 1), (1, 2)))) for i in range(0, len(q), 400000)])
+        for ax in range(3):                                                       # where exactly the rock ends on every edge of the grid, and which way it faces there: that keeps corners sharp
+            l0 = [slice(None)] * 3; l1 = [slice(None)] * 3; l0[ax] = slice(0, n[ax] - 1); l1[ax] = slice(1, n[ax]); e = np.argwhere(S[tuple(l0)] != S[tuple(l1)]); d = np.eye(3, dtype=int)[ax]; a_, b_ = e.astype(float), e + d.astype(float); s0 = S[tuple(e.T)]
+            for _ in range(6): m_ = (a_ + b_) / 2; w = (ev(m_) > 0) == s0; a_ = np.where(w[:, None], m_, a_); b_ = np.where(w[:, None], b_, m_)
+            p = (a_ + b_) / 2; p[ev(e.astype(float)).__gt__(0) != s0, ax] = e[ev(e.astype(float)).__gt__(0) != s0, ax] + .5; k_ = .12; N_ = np.stack([ev(p - np.eye(3)[q] * k_) - ev(p + np.eye(3)[q] * k_) for q in range(3)], 1); L = np.linalg.norm(N_, axis=1); N_ /= np.maximum(L, 1e-6)[:, None]; N_[L < 1e-3] = 0; o1, o2 = [np.eye(3, dtype=int)[q] for q in range(3) if q != ax]
+            for c_ in (0 * o1, o1, o2, o1 + o2):
+                q = e - c_; ok_ = ((q >= 0) & (q < np.array(cnt.shape))).all(1); i_ = idx[tuple(q[ok_].T)]; g = i_ >= 0; i_ = i_[g]; p_, n_ = p[ok_][g], N_[ok_][g]
+                for k in range(3): acc[:, k] += np.bincount(i_, p_[:, k], len(act)); atb[:, k] += np.bincount(i_, n_[:, k] * (n_ * p_).sum(1), len(act)); [ata.__setitem__((slice(None), k, j), ata[:, k, j] + np.bincount(i_, n_[:, k] * n_[:, j], len(act))) for j in range(3)]
+                num += np.bincount(i_, minlength=len(act))
+        mean = acc / num[:, None]; lam = .06 * num[:, None, None] * np.eye(3); off = np.linalg.solve(ata + lam, (atb - np.einsum('ijk,ik->ij', ata, mean))[..., None])[..., 0]; acc = np.clip(mean + np.clip(off, -.9, .9), act - .15, act + 1.15) * num[:, None]
+        V = acc / num[:, None]; Q = []
+        for ax in range(3):
+            u, v = [(1, 2), (2, 0), (0, 1)][ax]; sl0 = [slice(None)] * 3; sl1 = [slice(None)] * 3; sl0[ax] = slice(0, n[ax] - 1); sl1[ax] = slice(1, n[ax]); e = np.argwhere(S[tuple(sl0)] != S[tuple(sl1)]); e = e[(e[:, u] > 0) & (e[:, v] > 0) & (e[:, u] < n[u] - 1) & (e[:, v] < n[v] - 1)]; du, dv = np.eye(3, dtype=int)[u], np.eye(3, dtype=int)[v]
+            q = np.stack([idx[tuple((e - du - dv).T)], idx[tuple((e - dv).T)], idx[tuple(e.T)], idx[tuple((e - du).T)]], 1); fl = S[tuple(e.T)]; q[~fl] = q[~fl][:, ::-1]; Q.append(q)
+        Q = np.vstack(Q); P = np.stack([V[:, 0] * s.h + s.o[0], V[:, 2] * s.h + s.o[1], V[:, 1] * s.h + s.o[2]], 1); T = np.vstack([Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]])
+        c = P[T].mean(1); hh = at(H, c[:, 0], c[:, 2]); tt = at(s.t, c[:, 0], c[:, 2]); ok = (c[:, 1] > hh - .8) & (tt < 15.5) & (tt > -6.5) & ~((tt > 12.) & (c[:, 1] < hh - .12))
+        if s.keep is not None: ok &= s.keep(c[:, 0], c[:, 2])
+        T = T[ok][:, [0, 2, 1]]; g = coo_matrix((np.ones(len(T) * 2), (np.concatenate([T[:, 0], T[:, 1]]), np.concatenate([T[:, 1], T[:, 2]]))), shape=(len(P), len(P))); lb = connected_components(g, False)[1][T[:, 0]]; T = T[np.bincount(lb)[lb] > (900 if s.name != 'cr' else 60)]   # no loose slivers
+        # where two sheets touch in one corner or along one edge they are taken apart: the thinning can only work on a clean surface
+        E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); nt = len(T); code = E[:, 0].astype(np.int64) * len(P) + E[:, 1]; o = np.argsort(code, kind='stable'); cs = code[o]; st = np.flatnonzero(np.r_[True, cs[1:] != cs[:-1]]); cnt_ = np.diff(np.r_[st, len(cs)]); two = st[cnt_ == 2]; e0, e1 = o[two], o[two + 1]; t0_, t1_ = e0 % nt, e1 % nt; k0, k1 = e0 // nt, e1 // nt
+        A, B = [], []; c0, c1 = np.stack([t0_ * 3 + k0, t0_ * 3 + (k0 + 1) % 3], 1), np.stack([t1_ * 3 + k1, t1_ * 3 + (k1 + 1) % 3], 1); v0, v1 = T.ravel()[c0], T.ravel()[c1]; sw = v0[:, 0] != v1[:, 0]; c1[sw] = c1[sw][:, ::-1]; A, B = c0.ravel(), c1.ravel(); _, lab = connected_components(coo_matrix((np.ones(len(A), 'i1'), (A, B)), shape=(nt * 3, nt * 3)), False); us, first, inv = np.unique(lab, return_index=True, return_inverse=True); print('  split', len(np.unique(T)), '->', len(us), 'crossing edges', int((cnt_ > 2).sum()), flush=True); return P[T.ravel()[first]], inv.reshape(-1, 3)
+    def dress(s, P, T):
+        """normal, colour, open sky, sun horizon and hardness of points on the surface"""
+        g = np.zeros((len(P), 3)); a, b, c = (P[T[:, k]] for k in range(3)); fn = np.cross(b - a, c - a); [np.add.at(g, T[:, k], fn) for k in range(3)]; N = g / (np.linalg.norm(g, axis=1)[:, None] + 1e-6)
+        S = (s.F > 0).astype('f4'); 
+        ao = np.ones(len(P))
+        for r in (.8, 2.4, 6.): B = gf(S, r / s.h, mode='nearest', truncate=2.5); f = s.look(B, P + N * r); ao *= np.clip(1 - (f - .15) / .62, .08, 1.) ** (.75 if r < 5 else .6)
+        el = np.array((.05, .09, .13, .17, .22, .27, .32, .40, .55, .80)); hz = np.full(len(P), .8); st = np.concatenate([np.arange(.8, 8, .45), np.geomspace(8, 170, 26)]); clear = np.ones(len(P), bool)
+        for e_ in el[::-1]:                                                    # from high to low: how deep can the sun go before rock stands before it
+            blocked = np.zeros(len(P), bool)
+            for d in st: q = P + N * .35 + np.array((AZ[0], np.tan(e_), AZ[1])) * d; blocked |= (s.look(s.F, q) > .1) & (q[:, 1] < s.gy[-1]); blocked |= at(H, q[:, 0], q[:, 2]) > q[:, 1] + .3
+            clear &= ~blocked; hz = np.where(clear, e_, hz)
+        hz = np.where(hz <= .051, 0., hz); return N, ao, hz
 
-# beds are not ruled lines: everything sags and tilts together, and a few throws offset them
-zz, xx = np.mgrid[0:1601, 0:1601] - 800.; sag = {o: gf(1.9 * vn(xx / 52, zz / 52, 900 + i) + .8 * vn(xx / 17, zz / 17, 920 + i), 1) * (.45 if o == 'pit' else .3 if o == 'cr' else 1) for i, o in enumerate(['m0', 'm1', 'm2', 'm3', 'm4', 'pit', 'cr'])}
-strips = [(o, X, Y + mc(sag[o], [Z + 800, X + 800], order=1, mode='nearest') * (np.clip((float(D[o + '_top']) - Y) / 6, 0, 1) if o[0] == 'm' else 1), Z, a, b, c) for o, X, Y, Z, a, b, c in strips]
-# ---- pack: sectors of about 40 m so that a hill can be culled in parts
-groups = {}
-for o, X, Y, Z, tn, cv, fl in strips:
-    if o in ('m0', 'm1', 'm2', 'm3', 'm4') and X.shape[0] > 40 or o == 'pit' and X.shape[0] > 40:   # long soft strips are cut up
-        step = 24; parts = [(a, min(a + step, X.shape[0] - 1)) for a in range(0, X.shape[0] - 1, step)]
-    else: parts = [(0, X.shape[0] - 1)]
-    for a, b in parts:
-        x, y_, z = X[a:b + 1], Y[a:b + 1], Z[a:b + 1]; c = D[o + '_c'] if o != 'cr' else np.array((-330, 60)); an = np.arctan2(z.mean() - c[1], x.mean() - c[0]); ns = 16 if o == 'm0' else 10
-        groups.setdefault((o, int((an + np.pi) / 6.2832 * ns) % ns), []).append((x, y_, z, tn[a:b + 1], cv[a:b + 1], fl))
-hd = []; body = bytearray(); tris = {}
-for (o, sec), L in sorted(groups.items()):
-    ox, oz = [float(np.round(np.mean([q[k].mean() for q in L]))) for k in (0, 2)]; n = 0; dims = []
-    for x, y_, z, tn, cv, fl in L:
-        v = np.stack([(x - ox) * 50, y_ * 50, (z - oz) * 50], -1).round().clip(-32767, 32767).astype('<i2').reshape(-1, 3); u = np.stack([tn * 255, cv * 255], -1).clip(0, 255).astype(np.uint8).reshape(-1, 2)
-        rec = np.zeros(len(v), dtype=[('p', '<i2', 3), ('c', 'u1', 2)]); rec['p'] = v; rec['c'] = u; body += rec.tobytes(); n += len(v); dims += [x.shape[0], x.shape[1], int(fl)]; tris[o] = tris.get(o, 0) + (x.shape[0] - 1) * (x.shape[1] - 1) * 2
-    hd.append(dict(o=o, x=ox, z=oz, n=n, d=dims))
-body += np.array(fallen, '<f4').tobytes(); J = json.dumps(dict(parts=hd, fallen=len(fallen)), separators=(',', ':')).encode(); J += b' ' * (-len(J) % 4)
-raw = struct.pack('<I', len(J)) + J + bytes(body); open(OUT, 'wb').write(gzip.compress(raw, 9)); print('tris', tris, 'verts', sum(h_['n'] for h_ in hd), 'parts', len(hd), 'fallen', len(fallen), 'MB', len(gzip.compress(raw, 9)) / 1e6)
+todo = [q for q in sys.argv[1].split(',') if q in ('m0', 'm1', 'm2', 'm3', 'm4', 'pit', 'cr')] if len(sys.argv) > 1 else ['m0', 'm1', 'm2', 'm3', 'm4', 'pit', 'cr']; os.makedirs(TMP + '/cl', exist_ok=True); done = []
+for name in todo:
+    if name[0] == 'm':
+        i = int(name[1]); r = np.random.default_rng(int(D[name + '_seed'])); t = gf(D[name + '_t'].astype(float), 1.); b, tp = float(D[name + '_base']), float(D[name + '_top']); spec = BUTTE if i == 0 else [(a * r.uniform(.65, 1.45), h_, st * r.uniform(.7, 1.3), c) for a, h_, st, c in (BUTTE if tp - b > 45 else BUTTE[2:] if tp - b > 27 else BUTTE[4:13])]
+        S = Solid(name, (.40, .62, .52, .52, .56)[i], spec, int(D[name + '_seed']) + 100, t, b - 3.5, tp); tr = ((120, 40, 16), (95, 34, 16), (60, 22, 10), (46, 16, 7), (46, 16, 7))[i]
+    elif name == 'pit':
+        z_ = D['pit_zone']; keep = lambda x, z: ((np.abs(x - 60) > 17.2) | (z > -325)) & (z < -204) & (at(z_, x, z) > .5); S = Solid(name, .36, PITS, 97, D['pit_t'].astype(float), -14.6, None, keep, D['pit_surf'].astype(float), big=.35, back=.45); tr = (80, 26, 8)
+    else:                                                                        # broken ledges in the upper wall of the big crater
+        C = D['cr'].astype(float); hs = gf(H, 1.6); gz, gx = np.gradient(gf(hs, 2)); S = Solid(name, .34, [(-2.4, 1.0, UMBER), (1.4, 2.0, RED), (3.7, .8, GREY), (5.0, 1.3, DARK)], 911, np.where((C > .5) & (C < 1.02), 5., -99.), -7.6, 7.6, lambda x, z: at(H, x, z) > -99, lens=dict(on=(C > .55) & (C < 1.02), h=hs, s=np.maximum(np.hypot(gx, gz), .22))); tr = (34, 12, 5)
+    P, T = S.mesh(); print('  surface', len(P), len(T), flush=True); np.savez(f'{TMP}/cl/{name}_in.npz', P=P.astype('f4'), T=T.astype('i4'), tr=np.array(tr) * 1000); done.append((name, S))
+if todo: subprocess.run([*os.environ.get('SLOT', '').split(), BL, '-b', '--factory-startup', '--python', HERE + '/mars_thin.py', '--', *(f'{TMP}/cl/{name}_' for name in todo)], check=True, stdout=subprocess.DEVNULL)
+for name, S in done:
+    q = np.load(f'{TMP}/cl/{name}_thin.npz'); o = {}; print(name, flush=True)
+    for l in range(3):
+        p, T = q[f'P{l}'].astype(float), q[f'T{l}']; N, ao, hz = S.dress(p, T); a_, b_, c_ = (p[T[:, k]] for k in range(3)); fn = np.cross(b_ - a_, c_ - a_); fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-9; mid = (a_ + b_ + c_) / 3 - fn * .14; W = S.value(mid[:, 0], mid[:, 1], mid[:, 2], True)[1]
+        # every face has the colour of its own block: the last corner of a triangle carries it, so a corner that serves two blocks is written twice
+        lo = np.argmin(T, 1); T = np.stack([np.take_along_axis(T, ((lo + k) % 3)[:, None], 1)[:, 0] for k in (1, 2, 0)], 1); key, inv = np.unique(np.stack([T[:, 2], W], 1), axis=0, return_inverse=True); inv = inv.ravel(); fc, fh = S.colour(key[:, 1], p[key[:, 0]]); first = np.full(len(p), -1); first[key[::-1, 0]] = np.arange(len(key))[::-1]; rest = np.where(first < 0)[0]; first[rest] = len(key) + np.arange(len(rest)); src = np.concatenate([key[:, 0], rest]); T = np.stack([first[T[:, 0]], first[T[:, 1]], inv], 1); c = np.concatenate([fc, np.tile(UMBER, (len(rest), 1))]); hd = np.concatenate([fh, np.ones(len(rest))])
+        print('  level', l, len(p), '->', len(src), len(T), 'open sky', np.percentile(ao, [5, 50, 95]).round(2), 'sun horizon', np.percentile(hz, [10, 50, 90]).round(2), flush=True); o.update({f'P{l}': p[src], f'T{l}': T, f'N{l}': N[src], f'c{l}': c, f'a{l}': ao[src], f'z{l}': hz[src], f'h{l}': hd})
+    np.savez(f'{TMP}/cl/{name}.npz', **o)
+
+# ---- fallen blocks: many small ones, few big ones, the big ones roll furthest; most lie under the chutes and slumps
+fallen = []
+for i in range(5):
+    k = f'm{i}'; r = np.random.default_rng(int(D[k + '_seed']) + 5); t = gf(D[k + '_t'].astype(float), 1.5); gz, gx = np.gradient(gf(t, 3)); zz, xx = np.where(np.abs(t - .5) < .6); n = int(len(zz) * (1.9 if i == 0 else .75)); j = r.integers(0, len(zz), n); x, z = xx[j] - 800. + r.random(n), zz[j] - 800. + r.random(n); rad = np.minimum(.42 * (1 - r.random(n) * .999) ** (-1 / 1.75), 3.6); ds = r.exponential(7. + 5. * np.minimum(rad, 2.5), n) - 1.; g = np.hypot(at(gx, x, z), at(gz, x, z)) + 1e-6; x2, z2 = x - at(gx, x, z) / g * ds, z - at(gz, x, z) / g * ds; cl = vn(x / 26 + 4, z / 26 - 4, int(D[k + '_seed']) + 167) + .6 * vn(x2 / 9, z2 / 9, 71)
+    f = (cl > -.10 - .12 * (rad > 1.2)) & (rad > .30); fallen += [(x2[q], float(at(H, x2[q:q + 1], z2[q:q + 1])[0]), z2[q], rad[q], r.random()) for q in np.where(f)[0]]
+C = D['cr'].astype(float); r = np.random.default_rng(51); A = r.random(420) * 6.283; ed = np.array([(-330 + np.cos(a) * 105 * q, 60 + np.sin(a) * 105 * q) for a, q in zip(A, 1 + r.normal(0, .16, 420))]); cc = at(C, ed[:, 0], ed[:, 1]); cl_ = vn(ed[:, 0] / 19, ed[:, 1] / 19, 78); rad = np.minimum(.35 * (1 - r.random(420) * .999) ** (-1 / 1.8), 2.3)
+for j in np.where((cc > .6) & (cc < 1.35) & (cl_ > 0) & (np.hypot(ed[:, 0] + 226, ed[:, 1] - 62) > 6))[0]: fallen.append((ed[j, 0], float(at(H, ed[j:j + 1, 0], ed[j:j + 1, 1])[0]), ed[j, 1], rad[j], r.random()))
+
+# ---- pack: sectors, so that a hill can be drawn in parts
+hd, body, tris = [], bytearray(), {}
+for o in ['m0', 'm1', 'm2', 'm3', 'm4', 'pit']:                                # the ledges in the crater wall ('cr') looked like bricks laid on sand: the ground itself shows its rock there
+    q = np.load(f'{TMP}/cl/{o}.npz'); c = D[o + '_c'] if o != 'cr' else np.array((-330, 60)); ns = 14 if o == 'm0' else 8 if o != 'm3' else 6; lev = []
+    for l in range(3): P, T = q[f'P{l}'], q[f'T{l}']; m = P[T].mean(1); lev.append((((np.arctan2(m[:, 2] - c[1], m[:, 0] - c[0]) + np.pi) / 6.2832 * ns).astype(int) % ns)); tris.setdefault(o, []).append(len(T))
+    for sec in range(ns):
+        f = lev[0] == sec; 
+        if f.sum() < 8: continue
+        m = q['P0'][q['T0'][f]].mean((0, 1)).round(); L = []
+        for l in range(3):
+            T = q[f'T{l}'][lev[l] == sec]; 
+            if len(T) == 0: L.append([0, 0]); continue
+            c_ = q[f'P{l}'][T].mean(1); g = ((c_ - c_.min(0)) / 1.2).astype(np.int64); key = sum(((g[:, a] >> b) & 1) << (3 * b + a) for a in range(3) for b in range(10)); T = T[np.argsort(key, kind='stable')]          # neighbours in space are neighbours in the file
+            us, inv = np.unique(T, return_inverse=True); inv = inv.reshape(-1, 3)
+            order = np.full(len(us), -1); u_, first = np.unique(inv.ravel(), return_index=True); order[u_[np.argsort(first)]] = np.arange(len(us)); T = order[inv]; us = us[np.argsort(order)]                 # vertices in the order of use: small steps pack well
+            rec = np.zeros(len(us), dtype=[('p', '<i2', 3), ('n', 'i1', 2), ('c', 'u1', 3), ('a', 'u1'), ('z', 'u1'), ('h', 'u1')]); N = q[f'N{l}'][us]; b = N / (np.abs(N).sum(1)[:, None] + 1e-6); ox, oz = b[:, 0], b[:, 2]; neg = b[:, 1] < 0; ox, oz = np.where(neg, (1 - np.abs(oz)) * np.where(ox >= 0, 1, -1), ox), np.where(neg, (1 - np.abs(ox)) * np.where(oz >= 0, 1, -1), oz)
+            rec['p'] = ((q[f'P{l}'][us] - np.array((m[0], 0, m[2]))) * 50).round().clip(-32767, 32767); rec['n'] = (np.stack([ox, oz], 1) * 127).round(); rec['c'] = (np.sqrt(q[f'c{l}'][us]) * 255).round().clip(0, 255); rec['a'] = q[f'a{l}'][us] * 255; rec['z'] = q[f'z{l}'][us] / .8 * 255; rec['h'] = q[f'h{l}'][us] * 255
+            for n_, st in (('c', 4), ('a', 6), ('z', 4), ('h', 8)): rec[n_] = np.minimum(np.round(rec[n_] / st) * st, 255)          # finer steps than these cannot be seen under the grain of the rock
+            pl = lambda a, w: b''.join(((np.diff(np.concatenate([[0], a.astype(np.int64)])) >> (8 * k)) & 255).astype('u1').tobytes() for k in range(w)); body += b''.join(pl(rec['p'][:, k], 2) for k in range(3)) + b''.join(pl(rec[n_][:, k], 1) for n_, m_ in (('c', 3),) for k in range(m_)) + b''.join(pl(rec[n_], 1) for n_ in ('a', 'z', 'h'))
+            f_ = T.ravel(); hw = np.maximum.accumulate(np.concatenate([[-1], f_[:-1]])) + 1; code = hw - f_; body += b''.join(((code >> (8 * k)) & 255).astype('u1').tobytes() for k in range(3)); L.append([len(us), len(T)])
+        hd.append(dict(o=o, x=float(m[0]), z=float(m[2]), l=L))
+body += np.array(fallen, '<f4').tobytes(); J = json.dumps(dict(parts=hd, fallen=len(fallen)), separators=(',', ':')).encode(); J += b' ' * (-len(J) % 4); raw = struct.pack('<I', len(J)) + J + bytes(body); z = gzip.compress(raw, 9); open(OUT, 'wb').write(z); print('triangles', tris, 'parts', len(hd), 'fallen', len(fallen), 'MB', round(len(z) / 1e6, 2))

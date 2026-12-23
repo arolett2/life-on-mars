@@ -41,9 +41,9 @@ export class Guide {
     if (goal.road) { const d = Math.min(Math.hypot(a.x - o.home[0], a.z - o.home[1]) - o.home[2], this.off(a.x, a.z) - (a.driving ? o.drive : o.road)); if (d < (this.how[goal.id] === 'road' ? 12 : 0)) return 'road'; }
     if (ai || gi && (Math.hypot(a.x - px, a.z - pz) < o.near || back)) return 'ramp'; return !gi && (back || seg(px, pz, [a.x, a.z], [gx, gz]) < pr) ? 'way' : 'line';
   }
-  inPit(x, z) { const p = this.place.open?.pit; return !!p && Math.hypot(x - p[0], z - p[1]) < p[2]; }
+  inPit(x, z) { const o = this.place.open, p = o?.pit; return !!p && Math.hypot(x - p[0], z - p[1]) < p[2] && !(z > o.mouth[0] && this.off(x, z) > o.mouth[1]); } // beside the ramp one is still up on the plain, with a wall of rock in between
   // the rim of the pit is no wall, but nobody should be led over it: only along the road
-  rim(a, n) { const p = this.place.open?.pit; if (!p) return false; const ai = this.inPit(a.x, a.z), ni = this.inPit(n.x, n.z); if (ai && ni) return false; if (seg(p[0], p[1], [a.x, a.z], [n.x, n.z]) >= p[2]) return false; return this.off(a.x, a.z) > 9 || this.off(n.x, n.z) > 14; }
+  rim(a, n) { const p = this.place.open?.pit; if (!p) return false; const ai = this.inPit(a.x, a.z), ni = this.inPit(n.x, n.z); if (ai && ni) return false; if (seg(p[0], p[1], [a.x, a.z], [n.x, n.z]) >= p[2]) return false; return this.off(a.x, a.z) > this.place.open.mouth[1] || this.off(n.x, n.z) > 14; }
   off(x, z) { let d = 1e9; for (let i = 1; i < this.road.length; i++) d = Math.min(d, seg(x, z, this.road[i - 1], this.road[i])); return d; } // metres from the road
 
   // walking distance of every node from a goal (Dijkstra, a few dozen nodes)

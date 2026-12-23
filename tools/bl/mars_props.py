@@ -350,7 +350,7 @@ def twin():
     for s in (-1, 1): sphere('tk', .42, (x + s * 1.25, .1, 2.95), F2, 24); 
     lathe('NC_dA', [(.01, 0), (.25, .03), (.45, .13), (.46, .13), (.25, .02), (.01, -.01)], (x + .9, .5, 4.6), WHITE, 28, rot=(50, 20, 0)); strut('NC_dAs', (x + .9, .5, 4.1), (x + .9, .5, 4.6), .02, STEEL, 8)
     # the place where the two crews stood: raked ground, four hewn posts and one rope of two strands, red and blue (JS rakes the ground and sets the prints)
-    HEWN = 'mars_rock@BFC9CE~dust=.3'; PB = 'brass~dust=.3,rough=.4'; X, Y0, Y1 = 2.0, -4.3, -8.9; posts = [(-X, Y0), (X, Y0), (X, Y1), (-X, Y1)]
+    HEWN = 'basalt@DCC8B8~dust=.3'; PB = 'brass~dust=.3,rough=.4'; X, Y0, Y1 = 2.0, -4.3, -8.9; posts = [(-X, Y0), (X, Y0), (X, Y1), (-X, Y1)]
     for i, (x, y) in enumerate(posts):
         o = box('post', (.19, .19, 1.3), (x, y, .33), HEWN, .018, rot=(R.uniform(-1.2, 1.2), R.uniform(-1.2, 1.2), R.uniform(-4, 4)), seg=2, taper=.86); rough_up(o, .012, .16, 3, i)
         box('NC_cap', (.205, .205, .035), (x, y, .985), PB, .008); lathe('NC_lant', [(.05, 0), (.058, .012), (.058, .10), (.05, .112), (.001, .112)], (x, y, 1.0), 'emissive@FFC98A~e=9', 20)
@@ -383,7 +383,7 @@ def twin():
     tinflowers(.78, -9.78, 9, 3); tinflowers(-1.75, -9.45, 6, 8); tinflowers(2.45, -8.75, 7, 12)
     def cairn(x, y, n, sd):
         r = random.Random(sd); z = -.01
-        for i in range(n): w = .125 * .80 ** i * r.uniform(.9, 1.1); th = w * r.uniform(.42, .60); nv = r.randint(7, 9); asp = r.uniform(.68, .9); ol = [(w * r.uniform(.86, 1.08) * math.cos(TAU * k / nv), w * asp * r.uniform(.86, 1.08) * math.sin(TAU * k / nv)) for k in range(nv)]; q = prism('cairn' if i == 0 else 'NC_cairn', ol, th, (x + r.uniform(-.012, .012), y + r.uniform(-.012, .012), z), ['mars_rock@BFC9CE~dust=.3', 'mars_rock@8E8C8A~dust=.2', 'mars_rock@F2DCC8~dust=.35'][(i + sd) % 3], rot=(r.uniform(-3, 3), r.uniform(-3, 3), r.random() * 360), bevel=th * .3); z += th * .94
+        for i in range(n): w = .125 * .80 ** i * r.uniform(.9, 1.1); th = w * r.uniform(.42, .60); nv = r.randint(7, 9); asp = r.uniform(.68, .9); ol = [(w * r.uniform(.86, 1.08) * math.cos(TAU * k / nv), w * asp * r.uniform(.86, 1.08) * math.sin(TAU * k / nv)) for k in range(nv)]; q = prism('cairn' if i == 0 else 'NC_cairn', ol, th, (x + r.uniform(-.012, .012), y + r.uniform(-.012, .012), z), ['basalt@DCC8B8~dust=.3', 'basalt@B0A49A~dust=.2', 'basalt@F2DCC8~dust=.35'][(i + sd) % 3], rot=(r.uniform(-3, 3), r.uniform(-3, 3), r.random() * 360), bevel=th * .3); z += th * .94
     cairn(1.72, -9.75, 5, 21); cairn(-2.55, -8.9, 5, 33); cairn(1.95, -10.0, 4, 45); cairn(-2.45, -4.0, 5, 57)
     def jar(x, y): lathe('NC_jar', [(.001, .008), (.038, .008), (.040, .09), (.030, .105), (.001, .105)], (x, y, 0), 'emissive@FFB866~e=5', 18); lathe('NC_jl', [(.001, .135), (.034, .13), (.036, .10), (.034, .098)], (x, y, 0), PB, 18); lathe('NC_jb', [(.045, 0), (.045, .012), (.001, .012)], (x, y, 0), PB, 18)
     for x, y in ((-.42, -9.62), (1.42, -9.85), (-1.62, -9.72), (.45, -9.55), (2.3, -4.05)): jar(x, y)
@@ -450,12 +450,12 @@ def wreck():
 def drill():
     reset()
     for i in range(3): a = rad(90 + 120 * i); strut('leg', (2.3 * math.cos(a), 2.3 * math.sin(a), -.1), (.22 * math.cos(a), .22 * math.sin(a), 7.2), .06, YEL, 12); cyl('ft', .3, .08, (2.3 * math.cos(a), 2.3 * math.sin(a), 0), DARK, seg=20); b = rad(210 + 120 * i); [strut('NC_ht', ((2.3 - .3 * z) * math.cos(a), (2.3 - .3 * z) * math.sin(a), z), ((2.3 - .3 * z) * math.cos(b), (2.3 - .3 * z) * math.sin(b), z), .025, YEL, 8) for z in (1.6, 4.2)]
-    cyl('crown', .34, .3, (0, 0, 7.25), DARK, seg=24); cyl('rod', .055, 7.4, (0, 0, 3.5), STEEL, seg=16); box('head', (.5, .44, .9), (0, 0, 3.6), ORANGE, .05); cyl('motor', .2, .5, (.1, 0, 4.3), DARK, seg=24); lathe('collar', [(.12, .5), (.2, .5), (.3, .05), (.6, -.05)], (0, 0, 0), STEEL, 28); lathe('spoil', [(1.5, -.1), (.95, .18), (.6, .42), (.36, .3), (.3, .0)], (0, 0, 0), 'mars_dust', 40); rough_up(bpy.data.objects['spoil'], .09, .5, 1, 2)
+    cyl('crown', .34, .3, (0, 0, 7.25), DARK, seg=24); cyl('rod', .055, 7.4, (0, 0, 3.5), STEEL, seg=16); box('head', (.5, .44, .9), (0, 0, 3.6), ORANGE, .05); cyl('motor', .2, .5, (.1, 0, 4.3), DARK, seg=24); lathe('collar', [(.12, .5), (.2, .5), (.3, .05), (.6, -.05)], (0, 0, 0), STEEL, 28); lathe('spoil', [(1.5, -.1), (.95, .18), (.6, .42), (.36, .3), (.3, .0)], (0, 0, 0), 'basalt@E0A070~dust=.8', 40); rough_up(bpy.data.objects['spoil'], .09, .5, 1, 2)
     pipe('NC_h', [(0, .2, 3.9), (.6, 1.1, 2.6), (1.6, 2.4, .3), (3.6, 3.2, .1), (5.1, 3.2, .5)], .04, RUB, 8, bend=.8); box('gen', (1.7, 1.0, 1.1), (6.0, 3.2, .62), OLIVE, .06); [box('NC_gg', (1.2, .02, .04), (6, 2.69, .5 + i * .09), DARK, .005) for i in range(6)]; [cyl('NC_gw', .22, .14, (6 + sx * .6, 3.2 + sy * .5, .2), RUB, rot=(90, 0, 0), seg=24) for sx in (-1, 1) for sy in (-1, 1)]; cyl('NC_ex', .05, .7, (6.5, 3.4, 1.45), RUST, seg=12)
     # shelter: half cylinder tent with ribs, core racks, table with trays
     n = 18; L = 4.6; v = [(6.2 + (k - .5) * L * 0 - 11.2 + k * L, 2.1 + 1.55 * math.cos(math.pi * i / n), 1.65 * math.sin(math.pi * i / n) ** .85 - .05) for k in np.linspace(0, 1, 13) for i in range(n + 1)]; v = [(x, y, z * (1 - .035 * (1 - abs(math.cos(math.pi * 3 * (x + 5) / L))))) for x, y, z in v]; mesh('tent', v, [(k * 19 + i, k * 19 + i + 1, (k + 1) * 19 + i + 1, (k + 1) * 19 + i) for k in range(12) for i in range(n)], 'fabric@A65E34~dust=.5', angle=70); [mesh('tend', [(x, 2.1 + 1.55 * math.cos(math.pi * i / n), 1.65 * math.sin(math.pi * i / n) ** .85 - .05) for i in range(n + 1)], [tuple(range(n + 1))[::q]], 'fabric@9A5430~dust=.5') for x, q in ((-5.0, -1), (-.42, 1))]; box('NC_zip', (.03, .75, 1.35), (-.39, 2.1, .65), 'fabric@5E3A26~dust=.4', .01); [cable('NC_guy', (-5 + k * 4.6, 2.1 + s * 1.2, 1.1), (-5 + k * 4.6, 2.1 + s * 3.1, .02), .0, .008, 'fabric@D8C9A8') for k in (0, .5, 1) for s in (-1, 1)]
     box('tab', (1.9, .75, .05), (3.0, -2.0, .82), ALU, .01, rot=(0, 0, 12)); [strut('NC_tl', (3 + x, -2 + y, 0), (3 + x * .95, -2 + y, .8), .02, STEEL, 8) for x in (-.8, .8) for y in (-.25, .25)]
-    for j in range(3): box('tray', (.56, .6, .05), (2.42 + j * .6, -2.12 + j * .12, .87), 'wood_oak~dust=.35', .006, rot=(0, 0, 12)); [cyl('NC_core', .028, .5, (2.23 + j * .6 + i * .085, -2.15 + j * .12 + i * .018, .915), R.choice(['mars_rock', 'basalt', 'mars_rock@D8C0A8', 'mars_gravel']), rot=(90, 0, 12), seg=12) for i in range(5)]
+    for j in range(3): box('tray', (.56, .6, .05), (2.42 + j * .6, -2.12 + j * .12, .87), 'wood_oak~dust=.35', .006, rot=(0, 0, 12)); [cyl('NC_core', .028, .5, (2.23 + j * .6 + i * .085, -2.15 + j * .12 + i * .018, .915), R.choice(['basalt@D0A080', 'basalt', 'basalt@D8B294', 'basalt@C8A080']), rot=(90, 0, 12), seg=12) for i in range(5)]
     for i in range(3): box('rk', (1.2, .36, .22), (4.6 + (i % 2) * .1, -3.1, .12 + i * .23), R.choice([OLIVE, WHITE, ORANGE]), .02, rot=(0, 0, R.uniform(-6, 6)))
     box('NC_stool', (.38, .38, .05), (2.7, -2.9, .48), ORANGE, .02); [strut('NC_stl', (2.7 + x, -2.9 + y, 0), (2.7 - x, -2.9 - y, .46), .012, STEEL, 6) for x, y in ((.17, .17), (-.17, .17))]; strut('NC_fl', (1.2, 4.6, 0), (1.2, 4.6, 3.2), .025, STEEL, 8); strut('NC_lp', (4.2, -.6, 0), (4.2, -.6, 2.4), .03, YEL, 8); box('NC_lph', (.3, .14, .2), (4.2, -.66, 2.42), DARK, .02); box('NC_lpe', (.24, .02, .14), (4.2, -.74, 2.42), 'emissive@FFF0D6~e=12', 0); export('mars_drill')
 
@@ -469,34 +469,5 @@ def mast():
     box('plin', (1.6, 1.2, 1.7), (1.9, -1.7, -.72), CONC, .05, rot=(0, 0, 20)); box('cab', (1.1, .7, 1.7), (1.9, -1.7, .95), GREY, .04, rot=(0, 0, 20)); box('cabd', (.92, .04, 1.5), (2.03, -2.06, .96), WHITE, .02, rot=(0, 0, 20)); box('DYN_radio', (.5, .10, .42), (1.80, -2.13, 1.32), DARK, .02, rot=(0, 0, 20)); box('NC_rs', (.2, .012, .09), (1.72, -2.205, 1.42), 'emissive@FFB45A~e=3.5', 0, rot=(0, 0, 20)); [cyl('NC_rk', .028, .04, (1.70 + .1 * i, -2.215 + .036 * i, 1.24), STEEL, rot=(90, 0, 20), seg=16) for i in range(3)]; pipe('NC_mic', [(2.0, -2.12, 1.2), (2.08, -2.2, .95), (2.0, -2.2, .75), (2.1, -2.1, .5)], .01, BLK, 6); pipe('NC_cab', [(1.9, -1.4, .15), (1.2, -.9, .1), (.6, -.2, .3), (.5, -.1, 3)], .04, RUB, 8); export('mars_mast')
 
 # ------------------------------------------------------------------------------------------------ rocks: 12 shapes, unit size, three LODs in one file
-def rocks():
-    from mathutils import noise; reset()
-    kinds = [('angular', (1, .82, .68), 9, .0), ('angular', (1, .7, .62), 11, .15), ('block', (1, .8, .7), 7, .0), ('slab', (1.1, .85, .26), 8, .0), ('slab', (1, .72, .18), 7, .5), ('vent', (1.1, .62, .52), 6, .0), ('vent', (1, .55, .6), 5, .0), ('angular', (1, .86, .60), 14, .0), ('block', (1, .7, .5), 9, .0), ('layered', (1.05, .8, .5), 6, 1.), ('layered', (1, .7, .72), 7, 1.), ('chunk', (.95, .9, .85), 14, .0)]
-    for i, (kind, sc, cuts, lay) in enumerate(kinds):
-        r = random.Random(100 + i); bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=6, radius=1.0); P = np.array([v.co[:] for v in bm.verts]); D = P / np.linalg.norm(P, axis=1)[:, None]
-        t = np.full(len(D), {'round': 1.0, 'vent': 1.02}.get(kind, 1.08)); k = 130 if kind != 'vent' else 60
-        pl = []
-        for _ in range(cuts):
-            n = np.array([r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1) * (.8 if kind != 'slab' else .3)]); n /= np.linalg.norm(n); pl.append((n, r.uniform(.55, .92)))
-        if kind in ('slab', 'layered'): pl += [(np.array([0, 0, 1.]), .8), (np.array([.08, .05, -1.]), .8)]
-        if kind == 'block': pl += [(np.array(q, float), r.uniform(.62, .78)) for q in ((1, .1, 0), (-1, .12, .05), (.05, 1, .1), (.1, -1, 0), (.05, 0, 1))]
-        for n, d in pl:
-            n = n / np.linalg.norm(n); c = D @ n; q = np.where(c > .05, d / np.maximum(c, .05), 9); h = np.clip(.5 + .5 * (q - t) * k / 4, 0, 1); t = q * (1 - h) + t * h - (4 / k) * h * (1 - h) * .5
-        Q = D * t[:, None]; off = np.empty(len(D))
-        for j, p in enumerate(Q):
-            a = Vector(p) + Vector((i * 7.3, 0, 0)); f = noise.fractal(a * 1.6, 1, 2, 3) * .05 + noise.fractal(a * 6, 1, 2, 5) * (.026 if kind != 'vent' else .008) + max(0, noise.noise(a * 2.6) - .25) * -.10
-            if kind == 'vent': f += math.sin(p[1] * 16 + noise.noise(a * 2) * 5) * .012 - max(0, noise.noise(a * 7)) * .035
-            if lay: z = p[2] * (9 if lay == 1 else 14) + noise.noise(a * 1.3) * 1.6; e = z - math.floor(z); f += lay * (-.055 * math.exp(-((e - .5) / .13) ** 2) + .035 * noise.noise(Vector((math.floor(z) * 3.7, a.x * .8, a.y * .8))))
-            off[j] = f
-        Q = Q + D * off[:, None]; Q *= np.array(sc); Q /= np.abs(Q[:, :2]).max(); Q[:, 2] -= Q[:, 2].min()
-        for v, p in zip(bm.verts, Q): v.co = p
-        me = bpy.data.meshes.new('r'); bm.to_mesh(me); bm.free()
-        for l, tris in enumerate((4200, 700, 140, 36)):
-            o = link(bpy.data.objects.new(f'DYN_rock_{i}_{l}', me.copy())); md = o.modifiers.new('d', 'DECIMATE'); md.ratio = tris / len(me.polygons); apply_mods(o); o.data.materials.append(mat('mars_rock')); o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons)); o.data.set_sharp_from_angle(angle=rad((40, 34, 24, 1)[l]))
-            # normals of the coarse ones come from the fine mesh
-            if 0: src = bpy.data.objects[f'DYN_rock_{i}_0']; md = o.modifiers.new('n', 'DATA_TRANSFER'); md.object = src; md.use_loop_data = True; md.data_types_loops = {'CUSTOM_NORMAL'}; md.loop_mapping = 'POLYINTERP_NEAREST'; apply_mods(o)
-            uv_metres(o)
-    export('mars_rocks')
-
 if __name__ == '__main__':
     for n in sys.argv[1:]: t = time.time(); globals()[n](); print(n, f'{time.time() - t:.0f}s', flush=True)

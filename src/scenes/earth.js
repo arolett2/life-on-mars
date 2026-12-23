@@ -19,6 +19,7 @@ import { createLiftGates } from './earth/lift.js';
 import { createFixtures } from './earth/fixtures.js';
 import { loadWork, createPadWork } from './earth/padwork.js';
 import { firmGround, openWalls, fence } from './edges.js';
+import { openBunker, createEarthFinds } from './earth/finds.js';
 
 const b = (x, y, z) => [x, z, -y];
 const dir = (az, el) => { const a = az * Math.PI / 180, e = el * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); }; // degrees east of north, above the horizon; same numbers in tools/bl/earth_lib.py
@@ -34,7 +35,7 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   progress(0.05, 'Port Meridian');
   let done = 0; const step = (p) => p.then((r) => { progress(0.05 + 0.6 * (++done / 5)); return r; });
   const [white, workSet, hall, ext, pad, rocket] = await Promise.all([loadWhite(ctx), loadWork(ctx), step(loadSet(ctx.assetURL('sets/earth_hall.glb'), ctx)), step(loadSet(ctx.assetURL('sets/earth_ext.glb'), ctx)), step(loadSet(ctx.assetURL('sets/earth_pad.glb'), ctx)), step(loadSet(ctx.assetURL('sets/earth_rocket.glb'), ctx)), S ? step(S.preloadSpace(['sky', 'stars', 'fx'])) : 0]);
-  const M = { ...ext.markers, ...pad.markers, ...rocket.markers, ...hall.markers }, sets = [hall, ext, pad, rocket]; makeRoom(pad, rocket);
+  const M = { ...ext.markers, ...pad.markers, ...rocket.markers, ...hall.markers }, sets = [hall, ext, pad, rocket]; makeRoom(pad, rocket); openBunker(ext.root);
   const exterior = new THREE.Group(), interior = new THREE.Group(); exterior.add(ext.root, pad.root, rocket.root); interior.add(hall.root); scene.add(exterior, interior); [hall, ext, pad].forEach((s) => castUnder(s.root));
 
   // ---------------------------------------------------------------- sky, sun, sea
@@ -165,14 +166,15 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   const wallOfGlass = new THREE.Mesh(new THREE.BoxGeometry(37.2, 12.6, 0.5)); wallOfGlass.position.set(0, 6.2, -22.24); wallOfGlass.visible = false; wallOfGlass.name = 'COL_glass'; scene.add(wallOfGlass);
   // The field is open: down to the water in the north and east, over the grass to the hangars and behind the hall. A wire fence closes it to the south and west,
   // where the runway and the assembly building are at work; the crawler way has a gate in it. The invisible walls of the first build are taken out here.
-  openWalls(ext.colliders, [[-74.8, -1, -262, -74.2, 4, 8], [-75, -1, -262, 75, 4, -261], [31, -1, 8, 75, 4, 9], [-75, -1, -15, -18.5, 4, -14]]);
+  openWalls(ext.colliders, [[-74.8, -1, -262, -74.2, 4, 8], [-75, -1, -262, 75, 4, -261], [74.25, -1, -262, 74.95, 4, 8], [31, -1, 8, 75, 4, 9], [-75, -1, -15, -18.5, 4, -14]]);
   const lie = (x, z) => landAt(x, z) ?? 0, wire = mats.getMat('metal_painted@6F7470~rough=.6');
   function landAt(x, z) { if (!land) return 0; rc.ray.origin.set(x, 60, z); rc.ray.direction.set(0, -1, 0); return rc.intersectObject(land, false)[0]?.point.y; }
   const rim = fence([[[-165, -374], [-165, -203]], [[-165, -177], [-165, 72], [264, 72]]], { mat: wire, every: 2, ground: lie }), gate = fence([[[-165, -203], [-165, -177]]], { mat: mats.getMat('metal_painted@D8D8D0~wear=.4'), railMat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 4.4, post: [0.14, 1.35, 0.14], rails: [[1.1, 0.13], [0.55, 0.06]], ground: lie });
   exterior.add(rim.group, gate.group); applyProbe(rim.group, pApron); applyProbe(gate.group, pApron);
   // the stairs in the tower are for the crew that built it: a chain and a board at the foot and at the top
   const chains = fence([[[-24.95, -193.62], [-23.3, -193.62]], [[-24.95, -189.62], [-23.3, -189.62]], [[-22.0, -189.02], [-19.0, -189.02]]], { mat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 9, post: [0.05, 1.1, 0.05], rails: [[1.0, 0.03], [0.55, 0.03]], high: 1.4 }); exterior.add(chains.group); applyProbe(chains.group, pApron);
-  const ground = [...hall.colliders, ...ext.colliders, ...pad.colliders, ...rim.colliders, ...gate.colliders, ...chains.colliders, wallOfGlass], colliders = [...ground, ...rocket.colliders, ...room.colliders, ...work.colliders];
+  const finds = await createEarthFinds(ctx, { scene, exterior, probe: pApron, cap });
+  const ground = [...hall.colliders, ...ext.colliders, ...pad.colliders, ...rim.colliders, ...gate.colliders, ...chains.colliders, ...finds.colliders, wallOfGlass], colliders = [...ground, ...rocket.colliders, ...room.colliders, ...work.colliders];
   // in the evening the arm ends in the air: the crew hangs a bar across it
   const bar = fence([[[-4.86, -190.72], [-4.86, -189.28]]], { mat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 9, post: [0.05, 1.15, 0.05], rails: [[1.05, 0.06], [0.55, 0.04]], ground: () => 78, high: 2 }); bar.colliders.forEach((c) => { c.position.y = 79; c.updateMatrixWorld(true); }); exterior.add(bar.group); applyProbe(bar.group, pApron); bar.group.visible = false; let safe = null;
   progress(0.92);
@@ -195,7 +197,7 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
       const spot = (pos, size, label, fn) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...size), hidden()); m.position.set(...pos); scene.add(m); interact.add(m, { label, range: 2.6, through: true, onUse: fn }); };
       spot(b(3.9, 17.75, 0.55), [1, 0.5, 0.2], 'Read the plaque', () => ctx.ui.subtitle('Plaque', '19 November 1971. First landing, Mars. Whose? Ask at either desk.', 6));
       spot(b(1.6, 1.78, 1.12), [0.5, 0.22, 0.3], 'Take a coffee', () => { quiet(() => audio.play('pour', { pos: b(1.6, 1.78, 1.1) })); ctx.ui.subtitle('', 'Hot, bitter, free for crew. The next one is seven months away.', 5); });
-      spot([48, 2.1, -37], [0.5, 1.3, 11], 'Look in at the window', () => { const l = back ? ['Launch control, with the lamps on and one man in it. He is sweeping round the chairs. Every chair has a name taped to it.', 'On the big board the clock still says how long she has been gone. Nobody has had the heart to stop it.'] : ['Six people at a long desk, five cups. The one without a cup is running the count.', 'On the big board, under PILOT, somebody has put a magnet in the shape of a walking man. It stands outside the building.', 'The one without a cup has seen you. He taps his watch, shakes his head, and waves: take your time.']; ctx.ui.subtitle('', l[(inst.looked = (inst.looked ?? -1) + 1) % l.length], 7); });
+      finds.enter(back);
       if (back) spot(b(5, 14.68, 0.45), [2.2, 0.5, 0.6], 'Wait here for the 06:10', async () => { ctx.ui.subtitle('', 'You put your feet up. Somebody turns the lamps down.', 4); await ctx.goto('earth', { spawn: 'default' }); });
       const who = { teo: null, crew_01: 'crew_01', crew_02: 'crew_02', crew_03: 'padcrew', crew_04: 'liftman', ita: null, per: null }; Object.entries(folk).forEach(([k, f]) => { const node = k in who ? who[k] : 'passenger'; if (f?.root && node) interact.add(f.root, { label: 'Talk', range: 2.6, through: true, onUse: () => story.talk(node, f) }); });
       if (folk.citizen_06) quiet(() => folk.citizen_06.walkTo([b(7.4, 20.3, 0), b(-1, 21.0, 0), b(-11.6, 19.6, 0), b(-1, 21.0, 0)], { speed: 0.9, loop: true }));
@@ -208,11 +210,11 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
       inst.t = t; const c = engine.camera; live.forEach((l) => l.update?.(dt, t, c)); updateLift(dt); inst.back ? room.dusk(dt, t) : (room.update(dt, t), suit.update(dt), closeout.update(), work.update(dt, t, c)); mirror.update(dt); swing.update(dt); kase.visible = !inst.back && !!inst.have && !inst.have(); safe?.(dt); wade(dt); frameSun(player.mode === 'none' || c.position.distanceTo(player.pos) > 4 ? c.position : player.pos); reshade(dt); fixtures.group.visible = player.pos.x > 14 && player.pos.z > -30;
       const near = Math.hypot(player.pos.x - 27.5, player.pos.z + 16.1) < 2.6 && player.pos.y < 3; door.v += clamp((near ? 1 : 0) - door.v, -dt * 1.4, dt * 1.4); if (near && door.v < 0.05 && !door.rang) { door.rang = 1; quiet(() => audio.play('door_slide', { pos: doorCol.position.toArray() })); } if (!near && door.rang) { door.rang = 0; quiet(() => audio.play('door_slide', { pos: doorCol.position.toArray(), vol: 0.6, rate: 0.94 })); } doors.forEach((d) => { if (d.o) d.o.position.x = d.x0 + (d.k ? 1 : -1) * 0.86 * ease(door.v); }); doorCol.visible = door.v < 0.6;
       const f = (Math.sin(t * 2.1) > 0.2 ? 1 : 0.04) * 14; beacons.forEach(({ m, i }) => { m.material.emissiveIntensity = i === 4 ? 14 - f : f; });
-      const p = c.position, inside = p.z > -22.4 && p.z < 0.5 && p.x > -18.5 && p.x < 30.8 && p.y < 12; exteriorCull(p, inside); engine.look.ao = p.y > 20 ? 0 : 1; if (!inst.back) { engine.look.auto = p.y > 20 ? HIGH_EV : look.auto; if (engine.look.fog) engine.look.fog = p.y > 20 ? AIR : look.fog; } ghosts.object3D.visible = inside && p.x < 18.3; // the AO pass draws bands on ground 100 m below
+      const p = c.position, inside = p.z > -22.4 && p.z < 0.5 && p.x > -18.5 && p.x < 30.8 && p.y < 12; exteriorCull(p, inside); finds.update(p); engine.look.ao = p.y > 20 ? 0 : 1; if (!inst.back) { engine.look.auto = p.y > 20 ? HIGH_EV : look.auto; if (engine.look.fog) engine.look.fog = p.y > 20 ? AIR : look.fog; } ghosts.object3D.visible = inside && p.x < 18.3; // the AO pass draws bands on ground 100 m below
       engine.look.shafts && (engine.look.shafts.density += ((inside ? 0.0014 : 0.0008) - engine.look.shafts.density) * Math.min(1, dt * 2));
     },
     exit() { quiet(() => inst.ventSound?.stop?.(1)); quiet(() => work.exit()); quiet(() => motor?.stop?.(0.2)); Object.values(folk).forEach((p) => quiet(() => p.dispose?.())); },
-    dispose() { room.dispose(); hung.dispose(); mirror.dispose(); suit.dispose(); swing.dispose(); fixtures.dispose(); work.dispose(); sets.forEach((s) => s.dispose()); [pApron, pTop, pHall, pSuit, pPane, ...pools, ...duskMaps].forEach((p) => p.dispose()); live.forEach((l) => quiet(() => l.dispose?.())); scrub?.dispose(); ghosts.dispose(); quiet(() => sky.dispose()); sun.shadow.map?.dispose(); },
+    dispose() { finds.dispose(); room.dispose(); hung.dispose(); mirror.dispose(); suit.dispose(); swing.dispose(); fixtures.dispose(); work.dispose(); sets.forEach((s) => s.dispose()); [pApron, pTop, pHall, pSuit, pPane, ...pools, ...duskMaps].forEach((p) => p.dispose()); live.forEach((l) => quiet(() => l.dispose?.())); scrub?.dispose(); ghosts.dispose(); quiet(() => sky.dispose()); sun.shadow.map?.dispose(); },
   };
   // into the sea as far as the waist, slower with every step; after that a suit that keeps air in also keeps you up
   let wet = 0; const dry = new THREE.Vector3(); function wade() {

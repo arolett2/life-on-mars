@@ -351,7 +351,7 @@ export const CITIZEN = [
   'My son wants to be a pilot. Tell him something terrible.',
   'Forty kilometres to Halcyon. My cousin has been to the Moon more often.',
   'You still walk like Earth. It wears off by supper.',
-  'They cleaned the monument. He has a better nose now.',
+  'They cleaned the monument. She is whiter than the shirts now.',
   'Do you smell rain? No. It is the pumps. I always hope.',
   'On Thursday we were first. On Friday I sweep up.',
 ];

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { loadSet } from '../core/set.js';
 import { applyProbe, basePatch, cloneMaterial } from '../core/shading.js';
+import { createCityFinds } from './city_finds.js';
 import { createTown } from './city_people.js';
 import { ICE_NEED } from '../lib/story/matters.js';
 import { createPrint } from './city_print.js';
@@ -82,12 +83,12 @@ const timeU = { value: 0 }, jetU = { value: 1 }; // jetU: 0 the fountain coughs,
 
 function makeWater([x, y, z, r0, r1]) {
   const g = new THREE.RingGeometry(r0 - 0.6, r1 + 0.02, 96, 6); g.rotateX(-Math.PI / 2); const m = new THREE.MeshStandardMaterial({ color: 0x060d0d, roughness: 0.045, metalness: 0, transparent: true, opacity: 0.80 });
-  m.onBeforeCompile = function (s, r) { basePatch.call(this, s, r); s.uniforms.uTimeW = timeU;
+  m.onBeforeCompile = function (s, r) { basePatch.call(this, s, r); s.uniforms.uTimeW = timeU; s.uniforms.uJetW = jetU;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(position, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTimeW; ${NOISE}
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTimeW, uJetW; ${NOISE}
       float wv(vec2 p) { float t = uTimeW, a = atan(p.y, p.x), l = length(p); float k = 0.; float s = floor(a / .5236 + .5) * .5236; vec2 j = vec2(cos(s), sin(s)) * 5.6; float d = length(p - j); k += sin(d * 24. - t * 8.) * exp(-d * 1.3) * .012 + sin(d * 41. - t * 11. + s) * exp(-d * 2.4) * .006; k += vn(p * 1.7 + t * .55) * .030 + vn(p * 4.3 - t * .9) * .014 + vn(p * 11. + t * 1.7) * .005 * exp(-abs(l - 5.6)); return k; }
       float churn(vec2 p) { float a = atan(p.y, p.x), s = floor(a / .5236 + .5) * .5236; float d = length(p - vec2(cos(s), sin(s)) * 5.12); return exp(-d * d * 5.5); }`)
-      .replace('#include <normal_fragment_maps>', `{ vec2 p = vWp.xz - vec2(${x.toFixed(2)}, ${(-y).toFixed(2)}); float e = .02, h = wv(p); vec3 nw = normalize(vec3(h - wv(p + vec2(e, 0.)), e, h - wv(p + vec2(0., e)))); normal = normalize((viewMatrix * vec4(nw, 0.)).xyz); float ch = churn(p); float fo = smoothstep(.42, .80, vn(p * 9. + vec2(uTimeW * .7, -uTimeW)) * .55 + vn(p * 23. - uTimeW * 1.6) * .45) * ch; diffuseColor = mix(diffuseColor, vec4(.62, .64, .62, 1.), fo * .55); roughnessFactor = mix(roughnessFactor, .5, fo); }`); };
+      .replace('#include <normal_fragment_maps>', `{ vec2 p = vWp.xz - vec2(${x.toFixed(2)}, ${(-y).toFixed(2)}); float e = .02, h = wv(p); vec3 nw = normalize(vec3(h - wv(p + vec2(e, 0.)), e, h - wv(p + vec2(0., e)))); normal = normalize((viewMatrix * vec4(nw, 0.)).xyz); float ch = churn(p) * (.10 + .90 * uJetW); float fo = smoothstep(.42, .80, vn(p * 9. + vec2(uTimeW * .7, -uTimeW)) * .55 + vn(p * 23. - uTimeW * 1.6) * .45) * ch; diffuseColor = mix(diffuseColor, vec4(.62, .64, .62, 1.), fo * .55); roughnessFactor = mix(roughnessFactor, .5, fo); }`); };
   m.customProgramCacheKey = () => 'city-water'; const o = new THREE.Mesh(g, m); o.position.copy(V(x, y, z)); o.renderOrder = 1; return o;
 }
 
@@ -226,7 +227,7 @@ export default {
     for (const o of [...groups.shops]) { const g = o.geometry, p = g.attributes.position, ix = g.index, A = [], B = [], w = new THREE.Vector3(); o.updateWorldMatrix(true, false); for (let i = 0; i < ix.count; i += 3) { w.fromBufferAttribute(p, ix.getX(i)).applyMatrix4(o.matrixWorld); (-w.z < 45.05 ? A : B).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
       const half = (L, k) => { const h = g.clone(); h.setIndex(L); if (L.length) { const c = new THREE.Box3(); for (const i of L) c.expandByPoint(w.fromBufferAttribute(p, i)); h.boundingBox = c; h.boundingSphere = c.getBoundingSphere(new THREE.Sphere()); } const q = k ? new THREE.Mesh(h, o.material) : o; q.geometry = h; if (k) { q.castShadow = o.castShadow; q.receiveShadow = o.receiveShadow; q.name = o.name + '_sq'; o.add(q); } return q; };
       goodsNear.plaza.push(half(B, 1)); goodsNear.street.push(half(A, 0)); g.dispose(); }
-    const windows = makeWindows(data.windows); scene.add(windows); const water = makeWater(data.pool); scene.add(water); { const k = Math.min(1, (ctx.story.flag('ice.given') || 0) / ICE_NEED); jetU.value = k * k * (3 - 2 * k); water.position.y -= 0.17 * (1 - k); }
+    const windows = makeWindows(data.windows); scene.add(windows); const water = makeWater(data.pool); scene.add(water); { const k = Math.min(1, (ctx.story.flag('ice.given') || 0) / ICE_NEED); jetU.value = k * k * (3 - 2 * k); water.position.y -= 0.30 * (1 - k); }
     // --- daylight through the hole in the roof: one static shadow map; the shaft itself is makeBeam (the post-pass shafts whited out the opening)
     const beamDir = new THREE.Vector3(data.sund[0], 1, -data.sund[1]), sun = new THREE.DirectionalLight(new THREE.Color(1, 0.82, 0.64), 19); sun.target.position.copy(V(-3, 100, 0)); sun.position.copy(sun.target.position).addScaledVector(beamDir.clone().normalize(), 160); sun.castShadow = true;
     const sc = sun.shadow.camera; sc.left = -130; sc.right = 130; sc.bottom = -150; sc.top = 150; sc.near = 1; sc.far = 330; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.05; sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true; scene.add(sun, sun.target);
@@ -248,12 +249,12 @@ export default {
     try { const I = await import('./interiors.js'); if (I.loadInteriors) { interiors = await I.loadInteriors(ctx, scene); if (interiors?.colliders?.length) player.setColliders([...set.colliders, ...interiors.colliders]); } } catch (e) { console.warn('interiors not available: ' + e.message); }
     // where the houses stop the ground of the cavern begins: rock, dark and half built. Works fences, like the one beside the archive, instead of walls of air
     const works = fence([[[-21.93, -42.6], [-21.93, -47.3]], [[-21.93, -76.6], [-21.93, -78.6]], [[-21.93, -93.7], [-21.93, -104]], [[21.93, -56.6], [21.93, -58.95]], [[21.93, -89.3], [21.93, -104]], [[-13.9, -104], [-11.9, -104]], [[11.9, -104], [13.9, -104]]], { mat: ctx.mats.getMat('metal_painted@B8862C~wear=.6'), step: 1.9, post: [0.045, 1.08, 0.045], rails: [[1.05, 0.04], [0.68, 0.03], [0.32, 0.03]] }); scene.add(works.group);
-    player.setColliders([...set.colliders, ...(interiors?.colliders || []), ...works.colliders]); let safe = null;
+    const finds = await createCityFinds(ctx, scene, set.colliders, tram); player.setColliders([...set.colliders, ...(interiors?.colliders || []), ...works.colliders, ...finds.colliders]); let safe = null;
     player.addDynamic(tramBox); progress(0.8);
     // --- reflection probes
     engine.look = { ...engine.look, fog: look.fog }; scene.fog = new THREE.FogExp2(0xffffff, 0.0001); const hideP = [tram, puffs, water, beam], cap = (pos, min, max, size = 256) => engine.captureProbe(scene, { pos: V(...pos).toArray(), min: [min[0], min[2], -max[1]], max: [max[0], max[2], -min[1]], size, hide: hideP });
     neon.forEach((m) => { m.emissiveIntensity = 1.5; }); const pS = await cap([0, 24, 2.0], [-6, 0, 0], [6, 47, 13]), pP = await cap([-9, 60.5, 2.0], [-22, 45, 0], [22, 95, 24]), pH = await cap([0, -6, 2.0], [-7, -12, 0], [7, 0, 6.6], 128), probes = [pS, pP, pH];
-    groups.street.forEach((o) => applyProbe(o, pS)); groups.shops.forEach((o) => applyProbe(o, { id: 's' + pS.id, texture: pS.texture, box: null }, 0.7)); groups.plaza.forEach((o) => applyProbe(o, pP)); groups.hall.forEach((o) => applyProbe(o, pH)); groups.tube.forEach((o) => applyProbe(o, pP, 0.8)); { const pX = { id: 'x' + pP.id, texture: pP.texture, box: null }; groups.x.forEach((o) => applyProbe(o, pX, 0.35)); } applyProbe(tram, pS); applyProbe(works.group, pP, 0.3); applyProbe(water, await cap([-5.6, 66, 1.2], [-22, 45, 0.27], [22, 95, 24]));
+    finds.light(pS, pP); groups.street.forEach((o) => applyProbe(o, pS)); groups.shops.forEach((o) => applyProbe(o, { id: 's' + pS.id, texture: pS.texture, box: null }, 0.7)); groups.plaza.forEach((o) => applyProbe(o, pP)); groups.hall.forEach((o) => applyProbe(o, pH)); groups.tube.forEach((o) => applyProbe(o, pP, 0.8)); { const pX = { id: 'x' + pP.id, texture: pP.texture, box: null }; groups.x.forEach((o) => applyProbe(o, pX, 0.35)); } applyProbe(tram, pS); applyProbe(works.group, pP, 0.3); applyProbe(water, await cap([-5.6, 66, 1.2], [-22, 45, 0.27], [22, 95, 24]));
     windows.material.envMap = pP.texture; windows.material.envMapIntensity = 0.8;
 
     if (shade) shade.visible = false; neon.forEach((m) => { m.emissiveIntensity = 11; });   // the static sun shadow is drawn by now
@@ -320,17 +321,17 @@ export default {
       },
       enter() {
         player.inSuit = false; player.mode = 'walk'; player.surface = (q) => { const y = -q.z, room = interiors?.surfaceAt?.(q); return room ? room : y < 0 ? 'concrete' : y > 45.5 && y < 95.5 && Math.abs(q.x) < 22 ? 'terrazzo' : 'concrete'; };
-        items.forEach((f) => f()); interact.add(door, { label: 'Go out to the surface', range: 3.2, onUse: () => { ctx.audio.airlock?.(false); return ctx.goto('mars', { spawn: 'gate' }); } });
+        items.forEach((f) => f()); finds.enter(); interact.add(door, { label: 'Go out to the surface', range: 3.2, onUse: () => { ctx.audio.airlock?.(false); return ctx.goto('mars', { spawn: 'gate' }); } });
         safe = firmGround(ctx, -3); bed = 'city_street'; A.ambience?.(bed); A.music?.('city', 6); interiors?.enter?.(); play('neon', { pos: V(-5.8, 28, 3).toArray(), loop: true, vol: 0.35 }); { const w = jetU.value, at = (x, y) => V(data.pool[0] + x, data.pool[1] + y, 0.8).toArray(); if (w > 0.05) { play('water_run', { pos: at(-4, -3), loop: true, vol: 0.5 * w, rate: 0.72 }); play('water_run', { pos: at(4, 3), loop: true, vol: 0.5 * w, rate: 0.61 }); play('water_run', { pos: at(3, -4), loop: true, vol: 0.4 * w, rate: 0.83 }); } } tramSnd = play('lift_motor', { pos: tram.position.toArray(), loop: true, vol: 0 });
         town.enter(); print.enter(); round.enter(); offTape = ctx.story.on?.('tape', (e) => { if (e?.state === 'start') A.music?.(null, 3); }); heard = ctx.story.on?.('pa_broadcast', () => { listenT = 75; const a = V(-15.6, 58.4, 6); folk.forEach((f, i) => { if (f === pav) return; setTimeout(() => { f.stop?.(); if (!f.home.seat) f.play?.('listen', { fade: 0.8 }); f.lookAt?.(a); }, 400 + i * 170); }); });
       },
       update(dt, t) {
-        timeU.value = t; t0 += dt; safe?.(dt); tramSnd?.setPos?.(tram.position.toArray()); tramSnd?.setVolume?.(Math.min(0.5, tramS.v * 0.16)); { const y = -player.pos.z, x = player.pos.x; const b = y > 95.8 && Math.abs(x) < 12 ? 'archive' : x > 6.3 && y > 4 && y < 20 ? 'workshop' : x < -6.3 && y > 22 && y < 34 ? 'bar' : x < -22.2 ? 'apartment' : y > 48 ? 'city_plaza' : y < 44 ? 'city_street' : /^city/.test(bed) ? bed : 'city_street'; if (b !== bed) { bed = b; A.ambience?.(b); A.musicLevel?.(/^(archive|bar|apartment)$/.test(b) ? 0 : 1, 4); } } setLamps(dt); moveTram(dt); interiors?.update?.(dt, t); cull(); town.update(dt);
+        timeU.value = t; t0 += dt; finds.update(cam.position, dt); safe?.(dt); tramSnd?.setPos?.(tram.position.toArray()); tramSnd?.setVolume?.(Math.min(0.5, tramS.v * 0.16)); { const y = -player.pos.z, x = player.pos.x; const b = y > 95.8 && Math.abs(x) < 12 ? 'archive' : x > 6.3 && y > 4 && y < 20 ? 'workshop' : x < -6.3 && y > 22 && y < 34 ? 'bar' : x < -22.2 ? 'apartment' : y > 48 ? 'city_plaza' : y < 44 ? 'city_street' : /^city/.test(bed) ? bed : 'city_street'; if (b !== bed) { bed = b; A.ambience?.(b); A.musicLevel?.(/^(archive|bar|apartment)$/.test(b) ? 0 : 1, 4); } } setLamps(dt); moveTram(dt); interiors?.update?.(dt, t); cull(); town.update(dt);
         const n = Math.sin(t * 13.7) * Math.sin(t * 5.1) * Math.sin(t * 0.7); neon.forEach((m) => { m.emissiveIntensity = n > 0.62 ? 2.5 : 11; });
         if (listenT > 0) { listenT -= dt; if (listenT <= 0) folk.forEach((f) => { f.lookAt?.(null); if (f.route) f.walkTo(f.route.pts, { loop: true, speed: f.route.speed }); else if (!f.home.seat) f.play?.(f.home.anim); }); }
       },
       exit() { sounds.forEach((s) => s.stop?.(0.6)); heard?.(); offTape?.(); town.exit(); interiors?.exit?.(); },
-      dispose() { round.dispose(); folk.forEach((f) => f.dispose?.()); interiors?.dispose?.(); set.dispose(); probes.forEach((p) => p.dispose()); own.forEach((m) => m.dispose()); merged.forEach((o) => o.geometry.dispose()); Object.values(cards).forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); [signs, mc, mn, mo, goods].forEach((x) => x.dispose()); sun.shadow.map?.dispose(); windows.dispose(); },
+      dispose() { round.dispose(); folk.forEach((f) => f.dispose?.()); interiors?.dispose?.(); set.dispose(); finds.dispose(); probes.forEach((p) => p.dispose()); own.forEach((m) => m.dispose()); merged.forEach((o) => o.geometry.dispose()); Object.values(cards).forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); [signs, mc, mn, mo, goods].forEach((x) => x.dispose()); sun.shadow.map?.dispose(); windows.dispose(); },
     };
     for (const k in inst.views) if (!interiors?.views?.[k]) inst.views[k].setup = settle;   // judged pictures show exactly what the player's frame draws
     moveTram(0); progress(1); return inst;

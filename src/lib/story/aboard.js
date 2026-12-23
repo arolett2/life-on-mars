@@ -24,6 +24,7 @@ export const SEE = {
   3: { call: 'Lark. Come and look at this, before the clouds shut it.', there: ['There. Put your thumb over it.', 'Everybody you ever argued with is behind your thumb.'], none: 'It will be there tomorrow. Smaller.', point: 'earth' },
   97: { call: 'Lark, come here a moment. Bring your eyes.', there: ['The blue one is home. The orange one is not, yet.', 'Same distance from both. I always say good night to each of them.'], none: 'Never mind. They are not going anywhere fast.', point: 'mars' },
   201: { call: 'Lark. She has weather this morning. Come and see.', there: ['That pale bit is ice. The dark bit is where we are going.', 'I was twenty-six the first time. I dropped my tea. It is probably still behind that panel.'], none: 'You will have your fill of it soon enough.', point: 'mars' },
+  220: { call: 'Lark. One more look, before she shrinks.', there: ['All those lights are one street.', 'I always wave. Nobody has ever waved back. It is a long way down.'], none: 'She will be in the window all week.', point: 'mars' },
   402: { call: 'Come and see. She has the lights on.', there: ['Look at it. All that water, and nobody guarding it.', 'I can smell the rain. I cannot, of course. But I can.'], none: 'Sleep, then. I will look for both of us.', point: 'earth' },
 };
 // the card: what you can ask of her

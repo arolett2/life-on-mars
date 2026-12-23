@@ -70,7 +70,7 @@ class Story {
   emit(evt, data) { for (const f of [...(this.subs[evt] || [])]) quiet(() => f(data)); }
 
   objective(text) { if (text === this.last) return; this.last = text; quiet(() => this.ctx?.ui.objective(text)); }
-  _refresh() { if (this.inst) this.objective(objectiveFor(this.flags, this.place)); }
+  _refresh() { if (this.inst) { const own = this.inst.goal?.(); if (own == null) this.objective(objectiveFor(this.flags, this.place)); else if (own !== this.ctx?.ui?.objText) quiet(() => this.ctx.ui.objective(own)); } } // the ship writes its own line
   chapter(id, { card = true } = {}) { const c = CHAPTERS[id]; this.set('chapter', id); this.emit('chapter', { id }); if (card && c && !this.flags['seen.ch.' + id]) { this.set('seen.ch.' + id); quiet(() => this.ctx?.ui.title(c[0], c[1], 6)); } }
 
   _travel(id, o) {
@@ -98,7 +98,7 @@ class Story {
       if (r.eye && c.engine?.camera) r.eye.setFromMatrixPosition(c.engine.camera.matrixWorld);
       if (!r.asking || this._partner(r, c.interact?.cur)) c.ui?.prompt?.(null);
       if (c.test && r.line?.t > 0.2 && (c.input.rawPressed('KeyE') || c.input.rawPressed('Space'))) this.skip = true;
-    } else if (c.input?.pressed?.('KeyB') && this.flags['case.have'] && !c.player?.controller && ['walk', 'float'].includes(c.player?.mode)) this.talk('case');
+    } else if (c.input?.pressed?.('KeyB') && this.flags['case.have'] && (!c.player?.controller || c.player.controller.hands) && ['walk', 'float'].includes(c.player?.mode)) this.talk('case');
     this._advance(r, dt); if (!(this.bg?.tape && this.run)) this._advance(this.bg, dt); this.skip = false;
   }
   // how far is too far: three metres, or a step more than you already stood away

@@ -42,6 +42,7 @@ export const LANDING_LINES = [
 
 export const HOME_LINES = [
   m('home_strap', -10, 'Same straps. Same one pinches.'),
+  m('home_strap_2', -10, 'Changed your mind back? Good. So did I, twice.'),
   m('home_liftoff', 2, 'Up we go. She likes this part. Less to lift.'),
   f('home_farewell', 30, 'Perihelion, Concord Field. Both desks say goodbye.'),
   m('home_cutoff', 60, 'And quiet. Come and find me when you want tea.'),

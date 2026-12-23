@@ -93,7 +93,7 @@ async function boot() {
   $('#resume').onclick = () => setPaused(false);
   $('#go').onclick = () => { if (!started) story?.reset?.(); start(P.get('scene') || 'earth', { spawn: P.get('spawn') || 'default' }); };
   const save = store.get('save') || (store.get('scene') && { id: store.get('scene'), o: { spawn: 'default' } }), cont = $('#cont'); // older saves know only the place
-  const at = save && (save.id === 'ship' ? { launch: 'the launch', day3: 'day 3', day97: 'day 97', day201: 'day 201', landing: 'the landing', home: 'leaving Mars', homeTransit: 'day 402', reentry: 'the way down to Earth' }[save.o.phase] || 'the ship' : { earth: save.o.spawn === 'return' ? 'home, at Port Meridian' : 'Port Meridian', mars: 'Mars', city: 'Novy Rassvet' }[save.id]);
+  const at = save && (save.id === 'ship' ? { launch: 'the launch', day3: 'day 3', day97: 'day 97', day201: 'day 201', landing: 'the landing', landed: 'aboard, on Mars', home: 'leaving Mars', above: 'above Mars', homeTransit: 'day 402', reentry: 'the way down to Earth' }[save.o.phase] || 'the ship' : { earth: save.o.spawn === 'return' ? 'home, at Port Meridian' : 'Port Meridian', mars: 'Mars', city: 'Novy Rassvet' }[save.id]);
   cont.hidden = !at || save.id === 'earth' && save.o.spawn !== 'return' && !story?.flag?.('case.have'); cont.textContent = 'Continue from ' + at; cont.onclick = () => start(save.id, save.o);
   document.querySelectorAll('[data-goto]').forEach((b) => { b.onclick = () => { if (started) { if (busy) return; setPaused(false); ctx.goto(b.dataset.goto); } else start(b.dataset.goto); }; });
   addEventListener('keydown', (e) => { if (e.code === 'Escape' && started && !ui.docOpen) setPaused(!paused); });

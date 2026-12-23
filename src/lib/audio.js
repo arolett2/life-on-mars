@@ -28,7 +28,7 @@
 //   radio     squelch_in(3) squelch_out(3) radio_static* tape_start tape_stop tape_hiss*
 //   ui        ui_tick ui_objective ui_choice
 //   music     dawn ascent transit mars city home      (also music_dawn ...)
-//   beds      earth_dawn earth_hall earth_tower ship_cabin ship_transit mars_outside mars_storm rover_cabin airlock city_street city_plaza workshop bar apartment archive
+//   beds      earth_dawn earth_hall earth_rooms earth_tower ship_cabin ship_transit mars_outside mars_storm rover_cabin airlock city_street city_plaza workshop bar apartment archive
 //   spaces    none outdoor mars hall corridor cabin rover apartment bar workshop archive cavern
 import MAN from './audio/manifest.js';
 import { BEDS, ENGINES, SPACES, ALIASES, ARCS, CONDUCT } from './audio/beds.js';
@@ -134,7 +134,7 @@ class Audio {
     head.connect(g); let post = g; const arc = o.arc !== false && h.loop && ARCS[h.key]; if (arc) { h.arc = { d: arc, g: ac.createGain(), f: ac.createBiquadFilter() }; h.arc.f.type = 'lowpass'; h.arc.f.Q.value = 0.4; g.connect(h.arc.f); h.arc.f.connect(h.arc.g); post = h.arc.g; h.nodes.push(h.arc.f, h.arc.g); h.arc.t0 = ac.currentTime; this._arc(h, true); }
     if (h.loop) for (const x of two ? [s, two] : [s]) { x.loop = true; if (d.loop) { x.loopStart = MARGIN; x.loopEnd = Math.min(MARGIN + d.loop, buf.duration); } }
     g.gain.value = target; if (fade > 0) { const q = ac.createGain(); q.gain.setValueAtTime(0, t); q.gain.linearRampToValueAtTime(1, t + fade); post.connect(q); post = q; h.nodes.push(q); } // on a gain of its own: setVolume, called on every frame, must not hold the fade up
-    if (o.curve && !h.loop) { const c = ac.createGain(), v = Float32Array.from(o.curve, (x) => 10 ** (x / 20)); c.gain.setValueCurveAtTime(v, t, (v.length - 1) * LEVEL_STEP); post.connect(c); post = c; h.nodes.push(c); } // no value of its own before the curve: now and then that kept the curve from ever starting
+    const curve = !h.loop && LEVEL[h.key]; if (curve) { const c = ac.createGain(), v = Float32Array.from(curve, (x) => 10 ** (x / 20)); c.gain.setValueCurveAtTime(v, t, (v.length - 1) * LEVEL_STEP); post.connect(c); post = c; h.nodes.push(c); } // no value of its own before the curve: now and then that kept the curve from ever starting
     const bus = this.bus[o.bus || d.bus || 'sfx'] || this.bus.sfx; let out = post;
     if (h.follow) h.at = xyz(h.follow);
     if (h.at) { const p = (h.pan = ac.createPanner()); let near = 0; for (const v of this.voices) if (v.pan?.panningModel === 'HRTF') near++; p.panningModel = near < 14 ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = num(o.ref, d.ref || 2); p.rolloffFactor = num(o.rolloff, 1.15); p.maxDistance = 400;
@@ -152,7 +152,7 @@ class Audio {
   _sweep() { // the scene changed under us: whatever loops it left behind ends here
     const w = typeof window === 'undefined' ? null : window.__inst, c = this.ac.currentTime; if (w && w !== this.inst) { if (this.inst) { const old = (x) => x.made <= this.lastTick + 1e-3; this.engines.forEach((e) => { if (old(e)) e.stop(0.6); }); this.voices.forEach((v) => { if (v.loop && !v.keep && old(v)) v.stop(0.6); }); if (this.voice_ && old(this.voice_)) this.voice_.stop(0.3); if (this.S.auto && this.S.on) this._suitEnd(); } this.inst = w; } this.lastTick = c; }
   _suitEnd() { this.S.on = false; this.S.load = 0; this._suitOff(); }
-  _steal() { let best = null, score = 1e9; for (const v of this.voices) { if (v.loop || v.dead) continue; const s = v.base * v.vol * (v.at ? 1 / (1 + Math.hypot(v.at[0] - this.lpos[0], v.at[2] - this.lpos[2]) / 4) : 1) - (this.ac.currentTime - v.born) * 0.05; if (s < score) { score = s; best = v; } } best?.stop(0.03); }
+  _steal() { let best = null, score = 1e9; for (const v of this.voices) { if (v.loop || v.dead || v.key.startsWith('music_')) continue; const s = v.base * v.vol * (v.at ? 1 / (1 + Math.hypot(v.at[0] - this.lpos[0], v.at[2] - this.lpos[2]) / 4) : 1) - (this.ac.currentTime - v.born) * 0.05; if (s < score) { score = s; best = v; } } best?.stop(0.03); }
   stopAll(fade = 0.5) { this._guard(() => { this.pending = []; this.engines.forEach((e) => e.stop(fade)); [...this.voices].forEach((v) => { if (!v.keep) v.stop(fade); }); this.voice_?.stop(); if (this.S.auto && this.S.on) this._suitEnd(); }); }
 
   airlock(inward = true) { this._guard(() => { const o = { bus: 'body', wet: 0, late: true }; // carried through the metal and the suit, so the thin air outside does not muffle it twice
@@ -185,7 +185,7 @@ class Audio {
   music(id, fade = 4, o = {}) { this._guard(() => {
     if (!this.ac) { this.want.music = [id, fade, o]; return; } const k = id && (MAN['music_' + id] ? 'music_' + id : MAN[id] ? id : null); if (id && !k) { warn('mus' + id, `unknown music "${id}"`); return; }
     if (this.cue && this.cue.id === k && !this.cue.dead) return; const old = this.cue; this.cue = null; if (old) { old.stop(fade); old.ended.then(() => { if (this.cue?.id !== old.id) this.buffers.delete(old.id); }); } if (!k) return;
-    const h = (this.cue = this.play(k, { loop: !!o.loop, vol: num(o.vol, 1), fade: old ? fade : Math.min(fade, 1.5), late: true, curve: LEVEL[k] })); h.keep = true; h.ended.then(() => { if (this.cue === h) { this.cue = null; this.buffers.delete(k); } });
+    const h = (this.cue = this.play(k, { loop: !!o.loop, vol: num(o.vol, 1), fade: old ? fade : Math.min(fade, 1.5), late: true })); h.keep = true; h.ended.then(() => { if (this.cue === h) { this.cue = null; this.buffers.delete(k); } });
   }); return this; }
   musicLevel(v = 1, sec = 3) { this._guard(() => { if (this.cue && !this.cue.dead) this.cue.setVolume(v, sec); }); return this; }
   space(id) { this._guard(() => {

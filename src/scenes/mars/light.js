@@ -18,7 +18,7 @@ export function patchCascades() {
 		#endif`);
 }
 
-const SKY_FN = `
+export const SKY_FN = `
 uniform vec3 uSun; uniform float uLow; // uLow: 0 afternoon, 1 sun on the horizon
 float sn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); vec4 a = vec4(0.,1.,57.,58.) + dot(i, vec3(1.,57.,113.)); vec4 h0 = fract(sin(a)*43758.5453), h1 = fract(sin(a+113.)*43758.5453); vec4 h = mix(h0,h1,f.z); vec2 g = mix(h.xz,h.yw,f.x); return mix(g.x,g.y,f.y); }
 vec3 marsSky(vec3 d) {

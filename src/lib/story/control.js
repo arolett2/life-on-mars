@@ -92,7 +92,7 @@ export const CALLS = {
     { t: 'Does anybody remember us?', a: [['danny', 'I have a photograph of you on my desk. It is mostly Marguerite\'s hand.']] },
     { t: 'Dr Mensah, how heavy will I be?', a: [['osei', 'As heavy as before. It will feel like twice that. I will bring an apple.']] }, { t: bye, a: [['ruth', 'We are here. You are nearly here too.']] }] },
 };
-export const NO_ANSWER = { plasma: ['', 'Only a hiss. No radio gets through fire.'], field: ['Concord Field', 'Concord Field. We see you, Perihelion. Eyes forward, we will do the talking.'], far: ['', 'Nobody on this frequency now. Port Meridian is behind the planet.'] };
+export const NO_ANSWER = { plasma: ['', 'Only a hiss. No radio gets through fire.'], field: ['Concord Field', 'Concord Field. We see you, Perihelion. Eyes forward, we will do the talking.'], parked: ['Concord Field', 'Concord Field. Earth is thirteen minutes away today, Perihelion. We will pass it on, and hang up for you.'], far: ['', 'Nobody on this frequency now. Port Meridian is behind the planet.'] };
 export const KEPT = 'This came in earlier. I kept it for you.';
 export const SENT = { short: 'Sent.', long: (min) => (min > 1 ? `Sent. The answer is ${min} minutes away. You need not wait here.` : "The answer is nearly here.") };
 

@@ -5,6 +5,7 @@ import { basePatch, cloneMaterial } from '../../core/shading.js';
 import { createSeatView } from '../launch/seatview.js';
 import { SUN } from '../launch/stage.js';
 import { createCloudRush } from '../launch/cloudrush.js';
+import { createPlain } from './plain.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), smooth = THREE.MathUtils.smoothstep, lerp = THREE.MathUtils.lerp, clamp = THREE.MathUtils.clamp;
 const make = (f, ...a) => { try { const o = f(...a); if (!o?.object3D) throw new Error('no object'); return o; } catch (e) { console.warn('space: ' + e.message); return { object3D: new THREE.Group(), ready: Promise.resolve(), update() {}, set() {}, dispose() {}, light: 0, lightColor: new THREE.Color(1, 0.5, 0.2) }; } };
 
@@ -32,7 +33,7 @@ export function createOutside(ctx, S, ship, shell) {
   const plasma = make(space.createPlasma, { width: 3.2, height: 1.5, depth: 1.4 }), v = veil(), rush = createCloudRush(); object3D.add(rush.mesh); plasma.object3D.position.set(0, 1.5, -2.95); object3D.add(plasma.object3D, v.mesh);
   att.add(stars.object3D, earth.object3D, mars.object3D, esky.object3D, msky.object3D);
   const earthG = earthGround(ctx), tower = launchTower(ctx); att.add(earthG.root, tower.root); tower.root.visible = false; earthG.root.visible = false;
-  const seat = createSeatView(ctx, ship, esky, shell); // launch: the real spaceport behind the glass
+  const plain = createPlain(ctx); att.add(plain.mesh); const seat = createSeatView(ctx, ship, esky, shell); // launch: the real spaceport behind the glass
   let mode = 'launch', day = 0, skyAlt = -1, drift = 0, fogAt = null, fogAlt = -9, fogL = null; const vis = () => ({ stars: stars.object3D, earth: earth.object3D, mars: mars.object3D, esky: esky.object3D, msky: msky.object3D });
   const show = (...n) => { for (const [k, o] of Object.entries(vis())) o.visible = n.includes(k); };
   const DAYS = { // where things hang in ship axes: planet direction, angular radius (deg), sun direction, sway
@@ -42,11 +43,13 @@ export function createOutside(ctx, S, ship, shell) {
     402: { p: 'earth', dir: V(1, 0.04, 0.05), ang: 17, sun: V(0.45, 0.45, 0.77), face: [25, 60] },
   };
   function scene(phase, d) {
-    seat.release(); esky.uniforms.uReg.value = phase === 'launch' ? 1 : 0; mode = phase; day = d; drift = 0; skyAlt = -1; earthG.root.visible = tower.root.visible = false; v.u.uK.value = 0;
+    plain.mesh.visible = false; seat.release(); esky.uniforms.uReg.value = phase === 'launch' ? 1 : 0; mode = phase; day = d; drift = 0; skyAlt = -1; earthG.root.visible = tower.root.visible = false; v.u.uK.value = 0;
     if (phase === 'launch') { show('esky'); sunL.copy(SUN); esky.set({ sunDir: sunL, altitude: 0, ...LAUNCH_SKY }); if (seat.stage) { seat.take(); return; } tower.root.visible = true; try { tower.env(esky.envMap(ctx.engine)); } catch (err) { console.warn('tower light: ' + err.message); } }
     if (phase === 'reentry') { show('esky'); sunL.set(0.62, 0.36, -0.70).normalize(); esky.set({ sunDir: sunL, altitude: 0.02, ...HOME_SKY }); try { earthG.env(esky.envMap(ctx.engine)); } catch (err) { console.warn('earth light: ' + err.message); } esky.set({ altitude: 330 }); }
     if (phase === 'transit') { const D = DAYS[day] || DAYS[97]; show('stars', ...(D.p ? [D.p] : [])); sunL.copy(D.sun).normalize(); if (D.p) { const P = D.p === 'earth' ? earth : mars, dist = 400; P.object3D.position.copy(D.dir).normalize().multiplyScalar(dist); P.set({ radius: Math.sin(D.ang * Math.PI / 180) * dist, sunIntensity: 6, spin: 0.004 }); P.face?.(D.face[0], D.face[1], D.dir.clone().negate()); } }
     if (phase === 'landing' || phase === 'home') { show('msky'); msky.set({ sunDir: sunL.set(-0.9, 0.29, 0.33).normalize(), altitude: 160 }); } // only until the real ground is there: landing/land.js
+    if (phase === 'landed') { show(); plain.mesh.visible = true; plain.site(ctx.story?.flag?.('landing.site'), ctx.story?.flag?.('landing.off')); plain.hour(S.el ?? 0.295); sunL.copy(plain.dir); }
+    if (phase === 'above') { show('stars', 'mars'); sunL.set(-0.12, 0.60, -0.79).normalize(); const dir = V(1, -0.24, 0.10).normalize(); mars.object3D.position.copy(dir).multiplyScalar(400); mars.set({ radius: Math.sin(40 * Math.PI / 180) * 400, sunIntensity: 6, spin: 0.002 }); mars.face?.(-14, 137, dir.clone().negate()); }
   }
   const q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
   return {
@@ -56,7 +59,8 @@ export function createOutside(ctx, S, ship, shell) {
       e.set(S.pitch, S.yaw, S.roll, 'YXZ');
       if (S.phase === 'transit') { drift += dt; e.set(Math.sin(drift * 0.045) * 0.10, Math.sin(drift * 0.06 + 0.4) * 0.16, drift * 0.0025); } // a slow roll, so sunlight walks along the walls
       q.setFromEuler(e).invert(); att.quaternion.copy(q); att.updateMatrixWorld(true); sunW.copy(sunL).applyQuaternion(q).normalize();
-      const sky = mode === 'launch' || mode === 'reentry' ? esky : mode === 'landing' || mode === 'home' ? msky : null;
+      const sky = mode === 'launch' || mode === 'reentry' ? esky : mode === 'landing' || mode === 'home' ? msky : mode === 'landed' ? plain.sky : null;
+      if (mode === 'landed') plain.update(camera, att, 0);
       if (sky) { const a = Math.max(0, S.alt); if (Math.abs(a - skyAlt) > Math.max(0.01, a * 0.004)) { skyAlt = a; sky.set({ altitude: a }); } sky.update(dt, t, camera); res.color.copy(sky.sunColor || c.set(0xffffff)); res.intensity = Math.min(7, sky.sunIntensity ?? 5) * (S.plasma > 0 ? 1 - 0.85 * S.plasma : 1) * (1 - 0.8 * S.dust); if (mode === 'launch' && a < 0.5) res.intensity *= 0.9; }
       else { stars.update(dt, t, camera); earth.update(dt, t, camera); mars.update(dt, t, camera); res.color.setRGB(1, 0.965, 0.92); res.intensity = day === 97 ? 4 : 5; }
       earth.set({ sunDir: sunW }); mars.set({ sunDir: sunW });
@@ -76,7 +80,7 @@ export function createOutside(ctx, S, ship, shell) {
       else res.glow = 0;
       return res;
     },
-    dispose() { seat.dispose(); [stars, earth, mars, esky, msky, plasma].forEach((o) => o.dispose()); earthG.dispose(); tower.dispose(); rush.dispose(); v.mesh.geometry.dispose(); v.mesh.material.dispose(); },
+    plain, dispose() { plain.dispose(); seat.dispose(); [stars, earth, mars, esky, msky, plasma].forEach((o) => o.dispose()); earthG.dispose(); tower.dispose(); rush.dispose(); v.mesh.geometry.dispose(); v.mesh.material.dispose(); },
   };
 }
 

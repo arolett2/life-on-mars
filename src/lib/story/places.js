@@ -41,7 +41,7 @@ const crack = async (t, at) => { open(t, at); t.sound('seal_break'); await t.lin
 
 export const theCase = { who: '', async run(t) {
   if (t.flag('case.aboard') && t.place === 'ship') { await see(t, t.flag('case.carried') ? 'The case, under its strap, where you left it. Somebody has moved the jam.' : 'A steel dispatch case, with a strap over it so that it stays on the table. A note says: yours, I think. M.');
-    if (await t.ask({ take: 'Take it along.', no: 'Leave it there.' }) === 'take') { t.set('case.have'); await see(t, 'Nine hundred grams, on Earth. Here it only pulls a little when you turn.'); } return; }
+    if (await t.ask({ take: 'Take it along.', no: 'Leave it there.' }) === 'take') { t.set('case.have'); await see(t, t.flag('ship.phase') === 'landed' ? 'Nine hundred grams, on Earth. Here about as much as an apple.' : 'Nine hundred grams, on Earth. Here it only pulls a little when you turn.'); } return; }
   if (!t.flag('case.have')) return t.place === 'earth' && !t.flag('returned') && !t.flag('case.gone') ? teo.run({ ...t, say: (s, o = {}) => t.say(s, { who: 'Teo', ...o }), lines: async (...l) => { for (const x of l) typeof x === 'number' ? await t.wait(x) : await t.say(x, { who: 'Teo' }); } }) : see(t, 'An empty shelf, and a clean square in the dust.');
   t.sound('case_latch', { vol: 0.6 });
   if (t.once('case.look')) await t.lines(['', t.flag('case.open') ? 'A steel dispatch case. Nine hundred grams. One red seal, one blue, both broken.' : 'A steel dispatch case. Nine hundred grams. One red seal, one blue.'], ['', 'Where the name should be, someone has pressed hard with a pen and then not written.']);

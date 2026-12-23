@@ -6,7 +6,7 @@ export function createRadio({ ctx, S, card, ops, K, after, sfx }) {
   const { story, ui } = ctx; let talk = 0, pend = null, now = null, said = {}, climb = {}, chain = 0, epoch = 0, checking = -1, clock = 0, calm = 0, quiet = 0, gates = [], late = null, hiss = null;
   const line = (desk, text, sec, began) => { talk++; const e = epoch, d = T.DESKS[desk]; const p = story.cue({ who: d ? d.who : desk, get text() { began?.(); return text; }, voice: d ? 'control' : undefined, sec }); return Promise.resolve(p).then((v) => { if (e === epoch) talk--; return v; }); };
   const key = () => (S.phase === 'transit' ? S.day : S.phase === 'launch' ? 'launch' : S.phase === 'ascent' ? 'ascent' : S.phase === 'coast' ? 'coast' : null);
-  const none = () => (S.phase === 'entry' || (S.phase === 'reentry' && S.plasma > 0.3) ? T.NO_ANSWER.plasma : ['landing', 'home', 'marsUp', 'down'].includes(S.phase) && S.script !== 'reentry' ? T.NO_ANSWER.field : S.phase === 'reentry' ? null : T.NO_ANSWER.far);
+  const none = () => (S.phase === 'entry' || (S.phase === 'reentry' && S.plasma > 0.3) ? T.NO_ANSWER.plasma : ['landed', 'home'].includes(S.phase) ? T.NO_ANSWER.parked : ['landing', 'marsUp', 'down'].includes(S.phase) && S.script !== 'reentry' ? T.NO_ANSWER.field : S.phase === 'reentry' ? null : T.NO_ANSWER.far);
   const secs = (s) => Math.min(7, Math.max(2, 1.1 + s.length / 15.5)), onAir = () => story.bg?.id === 'cue';
   const free = () => calm > 0.7 && clock >= quiet && !onAir() && S.phase !== 'entry', room = () => new Promise((r) => gates.push(r));
   // true when every line was heard to its end

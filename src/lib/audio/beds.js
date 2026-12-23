@@ -4,6 +4,7 @@
 export const BEDS = {
   earth_dawn: { space: 'outdoor', layers: { sea: 0.9, birds: 1, insects: 0.9, wind_earth: 0.7 }, scatter: [{ id: 'lox_burst', every: [25, 60], dist: 50, vol: 0.6 }] },
   earth_hall: { space: 'hall', layers: { cabin_air: 0.75, sea: 0.2 }, scatter: [{ id: 'pa_chime', every: [45, 90], dist: 22, vol: 0.8 }, { id: 'step_terrazzo', every: [1.5, 6], dist: 14, vol: 0.6 }, { id: 'door_metal', every: [30, 70], dist: 26, vol: 0.4 }] },
+  earth_rooms: { space: 'corridor', layers: { cabin_air: 0.65 }, scatter: [{ id: 'door_metal', every: [30, 80], dist: 22, vol: 0.25 }, { id: 'relay', every: [12, 40], dist: 5, vol: 0.4 }] }, // corridor and suit room
   earth_tower: { space: 'outdoor', layers: { sea: 0.7, wind_earth: 1.1, birds: 0.3 }, scatter: [{ id: 'hull_creak', every: [10, 25], dist: 9, vol: 0.5 }] },
   ship_cabin: { space: 'cabin', layers: { cabin_air: 1 }, scatter: [{ id: 'relay', every: [6, 20], dist: 2.5, vol: 0.5 }, { id: 'hull_creak', every: [18, 50], dist: 5, vol: 0.5 }] },
   ship_transit: { space: 'cabin', layers: { cabin_air: 0.85 }, scatter: [{ id: 'relay', every: [9, 28], dist: 2.5, vol: 0.45 }, { id: 'hull_creak', every: [15, 40], dist: 6, vol: 0.6 }] },

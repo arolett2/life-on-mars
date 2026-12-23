@@ -5,4 +5,5 @@ Building on this Mac: tools/slot uv run --offline --with numpy --with scipy pyth
 What cannot be built here: sounds with recorded layers (everything that calls kit(), and sea, clock, music, piano_key), because the recordings are not in the repository. They can only be cut from the finished files: see EDIT in build.py.
 retro_burn.mp3 is older than its builder: the builder no longer squashes it, the file still is. The landing's people build it when they want it (build.py retro_burn).
 leveller.py writes src/lib/audio/level.js, the slow volume curves of the music. Run it again after building music.
+listen_page.py cuts twelve moments out of the recordings of tools/listen.mjs and puts them on one page for a person to judge.
 In manifest.js: skip = silence at the start the engine leaves out, twin = the loop runs as two copies at different speeds.

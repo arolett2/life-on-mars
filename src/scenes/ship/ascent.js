@@ -12,7 +12,7 @@ const LEGS = [ // from this second of play on: mission time at its start, what t
 ];
 const leg = (p) => { let i = LEGS.length - 1; while (p < LEGS[i].p) i--; return LEGS[i]; }, met = (p) => { const l = leg(p); return l.live ? p : l.M + p - l.p; }, playAt = (M) => { for (let i = 1; i < LEGS.length; i++) { const l = LEGS[i], p = l.p + M - l.M; if (M >= l.M && p < (LEGS[i + 1]?.p ?? 1e9)) return p; } return M; };
 // moments of the script, in seconds of play
-export const AT = { cloud: 28.6, maxq: 30.2, calm: 36.4, stagingCall: 51.4, staging: playAt(150), handover: 60.2, cutoff: playAt(510) };
+export const AT = { cloud: 28.6, maxq: 30.2, calm: 36.4, stagingCall: 51.4, staging: playAt(150), handover: 66, cutoff: playAt(510) };
 
 // what is known at a few moments (mission s, km up, m/s, bow above the horizon in degrees, felt g), a smooth line through them
 const K = [[28, 1.75, 150, 68, 1.7], [56, 9.6, 385, 57, 1.75], [62, 12.0, 445, 54, 1.8], [70, 15.4, 540, 50, 2.0], [136, 55, 1980, 33, 3.0], [150, 65, 2350, 30, 3.3], [160, 72.5, 2420, 28, 0.9], [310, 158, 4300, 11, 1.5], [500, 199.3, 7560, 1.5, 2.9], [510, 200, 7800, 1, 3.05]];

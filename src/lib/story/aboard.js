@@ -1,6 +1,7 @@
 // What Marguerite says while she works, floats about and is asked for things. Conversations about the case stay in people.js; these are the small ones.
 export const NAME = 'Marguerite';
-export const after = (S) => (S.day === 1 ? 'After you. I know the way.' : ['After you.', 'You first. I have had thirty years of it.', 'Go on, go on.'][Math.floor(Math.random() * 3)]);
+export const after = (S) => (S.day === 1 ? 'After you. I know the way.' : ['After you.', 'You first. I have had thirty years of it.', 'Go on, go on.', 'One at a time. She was built for thinner people.', 'Your hatch. I can wait.'][(turnNo++) % 5]);
+let turnNo = 0;
 // one remark for each job, said once a day when you come and look
 export const WORK = {
   stow: ['Everything I tied down this morning, I now untie.'],
@@ -13,8 +14,11 @@ export const WORK = {
   log: ['Writing down that nothing happened. It takes longer than you would think.'],
   suit: ['Your left knee. I have put more thread in it than the factory did.'],
   deck: ['Only looking. She steers herself, but she likes to be watched.'],
+  doze: ['I was not asleep. I was checking my eyelids for light.', 'Mm. Who has the ship? Good. Somebody should.'],
   alone: ['I have not gone far. There is nowhere far to go.'],
 };
+// when you stay too close
+export const CLOSE = ['You are breathing on my neck, Lark. It is a small ship, but not that small.', 'If you want to help, ask. If you want to hover, hover over there.', 'I can hear you thinking.'];
 // something worth the trip to the window: the call, what she says when you are there, and when you did not come
 export const SEE = {
   3: { call: 'Lark. Come and look at this, before the clouds shut it.', there: ['There. Put your thumb over it.', 'Everybody you ever argued with is behind your thumb.'], none: 'It will be there tomorrow. Smaller.', point: 'earth' },

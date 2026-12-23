@@ -611,7 +611,7 @@ class Person {
     if (Math.abs(L.yaw) + Math.abs(L.pitch) > 0.002 || this.sp.w > 0.01) { turn('Spine2', 0.14); turn('Neck', 0.36); turn('Head', 0.50 / 1); }
     if (dist < 9 && this.eyes.length) {
       L.st -= dt; if (L.st < 0) { L.st = rnd(0.25, 1.6); L.sx = rnd(-0.035, 0.035); L.sy = rnd(-0.02, 0.02); if (w < 0.4 && rnd() < 0.35) { L.wx = rnd(-0.3, 0.3); L.wy = rnd(-0.12, 0.05); } }
-      const vx = w > 0.4 ? ey - L.yaw : L.wx || 0, vy = w > 0.4 ? ep - L.pitch : L.wy || 0; const ax = clamp(vx, -0.52, 0.52) + L.sx, ay = clamp(vy, -0.35, 0.20) + L.sy;
+      const vx = w > 0.4 ? ey - L.yaw : L.wx || 0, vy = w > 0.4 ? ep - L.pitch : L.wy || 0; const ek = this.acting ? 0.4 + 0.42 * nk : 1, ax = clamp(vx, -0.52 * ek, 0.52 * ek) + L.sx, ay = clamp(vy, -0.35 * ek, 0.20 * ek) + L.sy - (this.acting ? 0.17 * (1 - nk) : 0); /* a head that cannot turn does not roll its eyes to the corners either */
       const k = 1 - Math.exp(-28 * dt); if (Math.abs(ax - L.eyaw) > 0.3 && this.blink.on < 0 && rnd() < 0.3) this.blink.t = 0; L.eyaw += (ax - L.eyaw) * k; L.epitch += (ay - L.epitch) * k;
       const HW = this.W[ih], a = by + L.yaw; this.eyes.forEach((e, i) => { const conv = (i ? 1 : -1) * clamp(0.032 / Math.max(0.5, dist), 0, 0.05) * (w > 0.4 ? 1 : 0.2); q3.setFromAxisAngle(UP, L.eyaw + conv); q2.setFromAxisAngle(v5.set(Math.cos(a), 0, -Math.sin(a)), -L.epitch); q3.premultiply(q2); q1.copy(HW).invert().multiply(q3).multiply(HW).multiply(this.eyeRest[i]); e.quaternion.copy(q1.normalize()); });
     }

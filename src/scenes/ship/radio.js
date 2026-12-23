@@ -32,7 +32,7 @@ export function createRadio({ ctx, S, card, ops, K, after, sfx }) {
       if (late && !(now && onAir())) { const l = late; late = null; if (clock - l.at < 8) K.say(l.t, l.sec, l.who); }
       if (gates.length && free()) gates.shift()();
       if (pend) { pend.t -= dt; S.wait = Math.max(0, pend.real * Math.min(1, pend.t / pend.sec)); if (pend.t <= 0) { const p = pend; pend = null; deliver(p); } }
-      if (S.phase === 'ascent') { const idle = !story.bg && !talk; const go = (id) => { if (climb[id] || !idle) return; climb[id] = true; line(...T.CLIMB[id], 2.8); }; if (S.stage === 1 && S.alt > 1.2 && S.alt < 6) go('roll'); else if (S.stage === 1 && S.alt > 26 && S.alt < 48) go('loud'); else if (S.stage === 2 && S.thrust > 0.6) { climb.t2 = (climb.t2 || 0) + dt; if (climb.t2 > 5 && climb.t2 < 9) go('second'); } }
+      if (S.phase === 'ascent') { const idle = !story.bg && !talk; const go = (id) => { if (climb[id] || !idle) return; climb[id] = true; line(...T.CLIMB[id], 2.8); }; if (S.stage === 1 && S.alt > 1.2 && S.alt < 6) go('roll'); else if (S.stage === 1 && S.alt > 26 && S.alt < 58) go('loud'); else if (S.stage === 2 && S.thrust > 0.6) { climb.t2 = (climb.t2 || 0) + dt; if (climb.t2 > 5 && climb.t2 < 9) go('second'); } }
     },
   };
   return api;

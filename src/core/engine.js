@@ -12,7 +12,7 @@ vec3 viewPos(sampler2D d, vec2 uv){ vec4 c = uProjInv * vec4(uv * 2. - 1., textu
 
 export const DEFAULT_LOOK = {
   exposure: 1, auto: null, bloom: 0.1, bloomThreshold: 1.0, ao: 1, aoRadius: 0.6, contrast: 1, saturation: 1, tint: [1, 1, 1], lift: [0, 0, 0],
-  vignette: 0.25, grain: 0.018, ca: 0.0006, visor: 0, fov: 68, near: 0.05, far: 4000, fog: null, shafts: null, over: null,
+  vignette: 0.25, grain: 0.018, ca: 0.0006, sharp: 1, visor: 0, fov: 68, near: 0.05, far: 4000, fog: null, shafts: null, over: null,
 };
 
 export const QUALITY = {
@@ -137,13 +137,13 @@ export class Engine {
           c = clamp(c, 0., 1.); float gn = hash(gl_FragCoord.xy + uSeed * 911.) + hash(gl_FragCoord.xy * 1.7 - uSeed * 377.) - 1.; c += gn * uGrain * (1. - .6 * g) ; c = mix(c, uFadeC, uFade);
           gl_FragColor = vec4(clamp(c, 0., 1.), dot(c, vec3(.299,.587,.114))); }`,
         { tC: v(), tAO: v(), tSh: v(), tB: v(), tE: v(), uAuto: v(0), uExp: v(1), uBloom: v(.1), uAO: v(1), uCon: v(1), uSat: v(1), uVig: v(.2), uGrain: v(.03), uCA: v(0), uVisor: v(0), uT: v(0), uTint: v(new THREE.Vector3(1, 1, 1)), uLift: v(new THREE.Vector3()), uFade: v(0), uFadeC: v(new THREE.Vector3()) }),
-      fxaa: M(`uniform sampler2D tA; vec4 T(vec2 o){ return texture2D(tA, vUv + o / uRes); }
+      fxaa: M(`uniform sampler2D tA; uniform float uSharp; vec4 T(vec2 o){ return texture2D(tA, vUv + o / uRes); }
         void main(){ vec4 m = T(vec2(0.)); float nw = T(vec2(-1.,-1.)).a, ne = T(vec2(1.,-1.)).a, sw = T(vec2(-1.,1.)).a, se = T(vec2(1.)).a, lo = min(m.a, min(min(nw,ne),min(sw,se))), hi = max(m.a, max(max(nw,ne),max(sw,se)));
           vec4 n = T(vec2(0.,1.)), s = T(vec2(0.,-1.)), e = T(vec2(1.,0.)), w = T(vec2(-1.,0.)); vec3 c = m.rgb;
           if (hi - lo > max(.06, hi * .14)) { vec2 d = vec2(-((nw+ne)-(sw+se)), (nw+sw)-(ne+se)); float k = max((nw+ne+sw+se) * .03125, .0078); d = clamp(d / (min(abs(d.x), abs(d.y)) + k), -6., 6.);
             vec3 a = .5 * (T(d * (1./3.-.5)).rgb + T(d * (2./3.-.5)).rgb); vec3 b = a * .5 + .25 * (T(d * -.5).rgb + T(d * .5).rgb); float lb = dot(b, vec3(.299,.587,.114)); c = (lb < lo || lb > hi) ? a : b; }
-          else c += clamp((m.rgb * 4. - n.rgb - s.rgb - e.rgb - w.rgb) * .10, -.05, .05);
-          gl_FragColor = vec4(c, 1.); }`, { tA: v() }),
+          else c += clamp((m.rgb * 4. - n.rgb - s.rgb - e.rgb - w.rgb) * .10, -.05, .05) * uSharp;
+          gl_FragColor = vec4(c, 1.); }`, { tA: v(), uSharp: v(1) }),
     };
     const one = new Uint8Array([255, 255, 255, 255]), zero = new Uint8Array([0, 0, 0, 255]);
     this.white = new THREE.DataTexture(one, 1, 1); this.white.needsUpdate = true; this.black = new THREE.DataTexture(zero, 1, 1); this.black.needsUpdate = true;
@@ -229,7 +229,7 @@ export class Engine {
     const f = m.final.uniforms; f.tC.value = src.texture; f.tAO.value = L.ao > 0 && src === rt.main ? rt.ao.texture : this.white; f.tSh.value = sh; f.tB.value = prev.texture; f.tE.value = rt.exp[0].texture;
     f.uAuto.value = L.auto ? 1 : 0; f.uExp.value = L.exposure; f.uBloom.value = L.bloom; f.uAO.value = L.ao; f.uCon.value = L.contrast; f.uSat.value = L.saturation; f.uVig.value = L.vignette; f.uGrain.value = L.grain; f.uCA.value = L.ca; f.uVisor.value = L.visor; f.uT.value = t;
     f.uTint.value.set(...L.tint); f.uLift.value.set(...L.lift);
-    this._pass(m.final, rt.ldr); m.fxaa.uniforms.tA.value = rt.ldr.texture; this._pass(m.fxaa, null);
+    this._pass(m.final, rt.ldr); m.fxaa.uniforms.tA.value = rt.ldr.texture; m.fxaa.uniforms.uSharp.value = L.sharp; this._pass(m.fxaa, null);
     cam.quaternion.copy(q0);
   }
 

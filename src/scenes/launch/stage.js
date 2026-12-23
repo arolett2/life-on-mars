@@ -41,6 +41,10 @@ export function carve(root, pick, parent = root) {
   for (const k in groups) { groups[k].name = k; parent.add(groups[k]); } return groups;
 }
 
+// Nobody plants palms where the flame trench blows, and two of them stood in front of the camera beside it: their triangles go.
+function fell(root) { root.updateMatrixWorld(true); const c = new THREE.Vector3(), p = new THREE.Vector3(); root.traverse((o) => { if (!o.isMesh || !/^(plastic|concrete_worn|wood_oak)/.test(o.material.name)) return; const P = o.geometry.attributes.position, I = o.geometry.index, keep = []; for (let i = 0; i < I.count; i += 3) { c.set(0, 0, 0); for (let k = 0; k < 3; k++) c.add(p.fromBufferAttribute(P, I.getX(i + k))); c.divideScalar(3).applyMatrix4(o.matrixWorld); if (!(c.x > -75 && c.x < 5 && c.z > -330 && c.z < -262 && c.y > 0.1 && c.y < 17)) keep.push(I.getX(i), I.getX(i + 1), I.getX(i + 2)); }
+  if (keep.length < I.count) { const g = new THREE.BufferGeometry(); for (const n in o.geometry.attributes) g.setAttribute(n, o.geometry.attributes[n]); g.setIndex(keep); o.geometry = g; } }); }
+
 // Flight path of the outside film, after a Falcon Heavy (reference/launch/MEASURED.md): 6.5 m/s2 from the first moment, less when the engines throttle back. T in seconds from lift-off. Leans north-east over the sea; after the last outside camera (17 s) the lean grows more slowly, as real ones do.
 const HEAD = dir(48, 0), STEP = 1 / 120, PATH = (() => { const P = []; let h = 0, x = 0, v = 0; for (let i = 0; i <= 40 / STEP; i++) { const T = i * STEP, th = T < 17 ? 0.0021 * Math.max(0, T - 6.5) ** 1.9 : 0.183 + 0.007 * (T - 17) + 0.14 * (1 - Math.exp((17 - T) / 5.4)), acc = 6.5 - 1.9 * smooth(T, 9, 12) + 0.05 * T; P.push([h, x, v, th, acc]); v += acc * STEP; h += v * Math.cos(th) * STEP; x += v * Math.sin(th) * STEP; } return P; })();
 export function motion(T, out = {}) {
@@ -81,7 +85,7 @@ export async function buildStage(ctx, progress = () => {}) {
   const frameSun = (cx, cy, cz, half, far = 900) => { const tex = 2 * half / map, c = sun.shadow.camera, s = (v) => Math.round(v / tex) * tex; sun.shadow.normalBias = tex * 2.6; Object.assign(c, { left: -half, right: half, top: half, bottom: -half, near: 1, far }); c.updateProjectionMatrix(); sun.target.position.set(s(cx), s(cy), s(cz)); sun.position.copy(sun.target.position).addScaledVector(SUN, 500); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); };
   const sea = S.createSea({ sky, size: 9000, waveHeight: 0.55 }); sea.object3D.position.y = -2.6; scene.add(sea.object3D); live.push(sea);
   const landMat = await groundMaterial(mats, ctx.assetURL), landMaps = landMat.maps, landCut = seatLand(landMat), slabMat = apronMaterial(mats); let land = null;
-  layGround(ext.root); const lamps = farLamps(ext.root, engine); if (lamps) { scene.add(lamps.object3D); live.push(lamps); }
+  layGround(ext.root); fell(ext.root); const lamps = farLamps(ext.root, engine); if (lamps) { scene.add(lamps.object3D); live.push(lamps); }
   let surf = null; ext.root.traverse((o) => { if (o.isMesh && /^plaster@FFFFFE/.test(o.material.name)) surf = o; }); if (surf) live.push(createSurf(surf, sky));
   ext.root.traverse((o) => { if (!o.isMesh || !o.visible) return; if (/^grass~/.test(o.material.name)) { land = o; o.material = landMat; o.castShadow = false; } else if (/^concrete_apron/.test(o.material.name)) { o.material = slabMat; o.castShadow = false; } else if (/^(asphalt|soil|plaster@CD|emissive|screen)/.test(o.material.name)) o.castShadow = false; });
   const L = { sunDir: SUN, sunColor: sky.sunColor, sunI: sky.sunIntensity, ambient: sky.ambient };

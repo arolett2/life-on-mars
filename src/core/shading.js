@@ -14,6 +14,8 @@ export const G = {
 };
 
 const C = THREE.ShaderChunk;
+// The light map is many small islands in one picture. At the rim of a triangle a smoothed (MSAA) pixel may sample outside the triangle, which lands in the neighbour: thin dark and bright lines on every edge. Centroid sampling stays inside.
+for (const k of ['uv_pars_vertex', 'uv_pars_fragment']) C[k] = C[k].replace('varying vec2 vLightMapUv;', 'centroid varying vec2 vLightMapUv;');
 C.fog_pars_vertex = `#ifdef USE_FOG
   varying vec3 vFogWorld;
 #endif`;
@@ -61,7 +63,24 @@ C.lights_physical_pars_fragment = C.lights_physical_pars_fragment.replace(
 // point and spot loops are "baked", directional is real time
 C.lights_fragment_begin = C.lights_fragment_begin
   .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', '#ifdef LM_FULL\n gBakedLight = 1.0;\n#endif\n#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )')
-  .replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', '#ifdef LM_FULL\n gBakedLight = 0.0;\n#endif\n#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
+  .replace('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )', '#ifdef LM_FULL\n gBakedLight = 0.0;\n#endif\n#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )')
+  .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', `getPointLightInfo( pointLight, geometryPosition, directLight );
+		#ifdef LM_FULL
+			gLampSize = .5 * LAMP_R / max(length(pointLight.position - geometryPosition), LAMP_R);
+		#endif`);
+// On baked surfaces a point light only draws the shine of a lamp. A lamp is not a point: shades and globes are LAMP_R metres wide, so its mirror image is as wide and as much paler
+// (without this, waxed floors and stair undersides showed a small white disc). Half strength: the reflection probe has already photographed the lamp itself.
+C.lights_physical_pars_fragment = C.lights_physical_pars_fragment.replace('float gBakedLight = 0.0;', '#ifndef LAMP_R\n#define LAMP_R .22\n#endif\nfloat gBakedLight = 0.0, gLampSize = 0.0;')
+  .replace('reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );', `#ifdef LM_FULL
+	if (gBakedLight > 0.5) { PhysicalMaterial wide = material; float a0 = max(material.roughness * material.roughness, .002), a1 = min(a0 + gLampSize, 1.0); wide.roughness = sqrt(a1); reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, wide ) * (a0 / a1) * (a0 / a1) * .5 * smoothstep(-.7, -.2, dot(geometryNormal, viewMatrix[1].xyz)); /* lamps have a lid: no mirror image on ceilings */ }
+	else
+	#endif
+	reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );`);
+// light maps written in two pictures (see core/set.js, tools/bl/lmpack.py): colour in rgb (square root), brightness in alpha (sRGB curve)
+C.lights_fragment_maps = C.lights_fragment_maps.replace('vec3 lightMapIrradiance', `#ifdef LM_SPLIT
+			{ float q = lightMapTexel.a; lightMapTexel.rgb *= lightMapTexel.rgb * (q <= .04045 ? q / 12.92 : pow((q + .055) / 1.055, 2.4)); }
+		#endif
+		vec3 lightMapIrradiance`);
 
 C.envmap_physical_pars_fragment = C.envmap_physical_pars_fragment
   .replace('vec3 getIBLIrradiance(', `#ifdef BOX_PROJ

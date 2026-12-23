@@ -1,0 +1,21 @@
+// A hard hat, made to measure: a moulded shell with a wide middle rib, two narrow ones and slots for ear muffs, a peak with a rounded lip, and the band that carries it on the head.
+// Head space: metres, origin at the head bone, +Y up, +Z the way the face looks. Used by the game and by the hair groomer (what lies under a hat is in its shade).
+export const HATS = { // half width of the head where the band sits, its front and back, colour
+  crew_01: { w: 0.0885, zf: 0.1135, zb: -0.105, col: [0.80, 0.765, 0.66] }, crew_02: { w: 0.0915, zf: 0.1135, zb: -0.108, col: [0.70, 0.36, 0.035] }, crew_03: { w: 0.0925, zf: 0.1215, zb: -0.103, col: [0.56, 0.055, 0.018] }, crew_04: { w: 0.0965, zf: 0.1195, zb: -0.116, col: [0.105, 0.20, 0.33] },
+};
+const ss = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); }, PI = Math.PI;
+export function hatShape(H, NA = 64, ND = 22) { // { pos, ao (x shade, y 0, z 1 shell / 0 band), col, idx }
+  const pos = [], ao = [], col = [], idx = [], cz = (H.zf + H.zb) / 2 + 0.002, A = H.w + 0.0165, B = (H.zf - H.zb) / 2 + 0.0165, top = 0.250, plane = (z) => 0.1165 + 0.070 * z; // the rim: a little lower behind
+  const P = (az, t, k = 0) => { // t: 0 rim .. 1 crown. k: how far outside the shell
+    const s = Math.sin(az), c = Math.cos(az), q = Math.pow(Math.pow(Math.abs(s), 2.25) + Math.pow(Math.abs(c), 2.25), -1 / 2.25), f = t * PI / 2, r = Math.pow(Math.cos(Math.min(f, PI / 2 - 1e-4)), 0.80), y = Math.pow(Math.sin(f), 0.97); let x = s * q * A * r, z = cz + c * q * B * r, rim = plane(cz + c * q * B); let Y = rim + (top - rim) * y;
+    const up = ss(0.06, 0.24, t), rib = ss(0.0215, 0.0175, Math.abs(x)) * 0.0042 + (ss(0.0465, 0.0435, Math.abs(x)) * ss(0.0375, 0.0405, Math.abs(x)) * 0.0017) * ss(0.98, 0.7, t); const slot = ss(0.018, 0.0155, Math.abs(z - 0.004)) * ss(0.30, 0.27, t) * ss(0.01, 0.04, t) * 0.0036; // a boss for ear muffs on each side
+    const n = [s * q * r, 0.35 + 0.9 * y, c * q * r], l = Math.hypot(...n), d = rib * up + slot + k; return [x + n[0] / l * d, Y + n[1] / l * d, z + n[2] / l * d]; };
+  const rows = []; for (let i = 0; i <= ND; i++) rows.push((az) => P(az, 1 - Math.pow(i / ND, 0.85) * 0.999));
+  const brim = (az, e, d) => { const s = Math.sin(az), c = Math.cos(az), p = P(az, 0.001), fr = ss(0.25, 0.95, c), out = 0.0085 + 0.037 * fr + 0.004 * ss(-0.5, -1, c), q = Math.hypot(s * B, c * A), nx = s * B / q, nz = c * A / q; return [p[0] + nx * (e * out + 0.0005), p[1] - 0.0012 - (0.0010 + 0.0095 * fr) * e * e - d, p[2] + nz * (e * out + 0.0005)]; };
+  for (const [e, d] of [[0.10, 0.0004], [0.4, 0.0002], [0.75, 0], [0.93, 0], [0.985, 0.0004], [1.0, 0.0014], [0.985, 0.0025], [0.93, 0.0030], [0.6, 0.0028], [0.12, 0.0026]]) rows.push((az) => brim(az, e, d)); const under = rows.length - 4;
+  for (const t of [0.02, 0.10, 0.22, 0.38, 0.6]) rows.push((az) => P(az, t, -0.0030 - 0.0035 * t)); const inside = rows.length - 5;
+  rows.forEach((f, i) => { for (let j = 0; j < NA; j++) { pos.push(...f(j / NA * PI * 2)); ao.push(i >= inside ? 0.30 : i >= under ? 0.55 : i > ND && i < ND + 2 ? 0.72 : 1, 1.6, i >= inside ? 0.6 : 1); col.push(...(i >= inside ? H.col.map((x) => x * 0.8) : H.col)); } }); for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < NA; j++) { const a = i * NA + j, b = i * NA + (j + 1) % NA; idx.push(a, a + NA, b, b, a + NA, b + NA); }
+  // the band: a strip of dark plastic with a soft edge at the brow, all the way round, tucked under the rim
+  const o = pos.length / 3, NB = Math.round(NA * 0.75), R = [[0.0010, -0.0125], [0.0002, -0.0140], [0.0030, -0.0145], [0.0052, -0.0120], [0.0055, 0.012], [0.0060, 0.022]]; R.forEach(([k, y], i) => { for (let j = 0; j < NB; j++) { const az = j / NB * PI * 2, s = Math.sin(az), c = Math.cos(az), q = Math.pow(Math.pow(Math.abs(s), 2.2) + Math.pow(Math.abs(c), 2.2), -1 / 2.2), z = cz - 0.002 + c * q * ((H.zf - H.zb) / 2 + k); pos.push(s * q * (H.w + k), plane(z) + 0.0095 + y, z); ao.push(0.5, 1.6, 0); const g = i < 3 && c > 0.2 ? 0.020 : 0.012; col.push(g, g, g * 1.05); } });
+  for (let i = 0; i + 1 < R.length; i++) for (let j = 0; j < NB; j++) { const a = o + i * NB + j, b = o + i * NB + (j + 1) % NB; idx.push(a, b, a + NB, b, b + NB, a + NB); } return { pos, ao, col, idx };
+}

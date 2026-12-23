@@ -85,10 +85,11 @@ const PORT = { // axis the opening faces, plane, side the outside is on, ranges
   flat: { a: 'x', at: -22.0, out: 1, u: [-61, -55.6], y: [0, 8.8] }, arch: { a: 'z', at: -95.0, out: 1, u: [-1.5, 1.5], y: [0, 3.6] },
 };
 const S0 = new THREE.Vector3();
-export function canSee(id, eye, inside) {
+const S2 = new THREE.Vector3();
+export function canSee(id, eye, inside, cam = null) {   // cam: also only while that door or window is in the picture
   const p = PORT[id]; if (id === inside) return true; const u = p.a === 'x' ? 'z' : 'x', d = (eye[p.a] - p.at) * p.out; if (d < -0.1) return false; if (!inside) return true;
   const q = PORT[inside]; if (!q) return true; const qu = q.a === 'x' ? 'z' : 'x';
-  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { S0[p.a] = p.at; S0[u] = p.u[0] + (p.u[1] - p.u[0]) * i / 4; S0.y = p.y[0] + (p.y[1] - p.y[0]) * j / 2; const k = (q.at - eye[q.a]) / (S0[q.a] - eye[q.a]); if (!(k > 0 && k < 1)) continue; const w = eye[qu] + (S0[qu] - eye[qu]) * k, h = eye.y + (S0.y - eye.y) * k; if (w > q.u[0] - 0.8 && w < q.u[1] + 0.8 && h > q.y[0] - 0.5 && h < q.y[1] + 0.5) return true; }
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { S0[p.a] = p.at; S0[u] = p.u[0] + (p.u[1] - p.u[0]) * i / 4; S0.y = p.y[0] + (p.y[1] - p.y[0]) * j / 2; const k = (q.at - eye[q.a]) / (S0[q.a] - eye[q.a]); if (!(k > 0 && k < 1)) continue; const w = eye[qu] + (S0[qu] - eye[qu]) * k, h = eye.y + (S0.y - eye.y) * k; if (w > q.u[0] - 0.3 && w < q.u[1] + 0.3 && h > q.y[0] - 0.5 && h < q.y[1] + 0.5) { if (!cam) return true; S2.copy(S0).applyMatrix4(cam.matrixWorldInverse); const d = -S2.z; if (d > 0) { const f = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1); if (Math.abs(S2.y) < d * f + 1 && Math.abs(S2.x) < d * f * cam.aspect + 0.8) return true; } } }
   return false;
 }
 
@@ -119,9 +120,9 @@ export function netCurtain(name) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vNn, vVv; varying vec2 vNu;').replace('#include <project_vertex>', '#include <project_vertex>\nvNn = normalMatrix * normal; vVv = -mvPosition.xyz; vNu = uv;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vNn, vVv; varying vec2 vNu;').replace('#include <opaque_fragment>', `
       vec3 nn = normalize(vNn); float f = abs(dot(nn, normalize(vVv))), hem = smoothstep(.055, .05, vNu.y) + smoothstep(.022, .018, abs(vNu.y - .30)) * .5;
-      float d = 1. - pow(1. - .26 - .30 * clamp(hem, 0., 1.), 1. / max(f, .16));
+      float a1 = sin(vNu.x * 21.) * .5 + sin(vNu.x * 47. + 1.3) * .3 + sin(vNu.x * 9.1 + .4) * .6; float d = 1. - pow(1. - .40 - .28 * clamp(hem, 0., 1.), 1. / max(mix(f, .75, .55), .3)); d *= 1. + .16 * a1;   // the gathers are uneven: some close, some lie open
       float px = length(fwidth(vNu)) * 260.; vec2 w = abs(fract(vNu * 260.) - .5); d *= mix(.62 + .76 * step(.30, max(w.x, w.y)), 1., clamp(px * 2.2 - .3, 0., 1.));
-      outgoingLight *= .55 + .55 * f + .22 * nn.x; diffuseColor.a = clamp(d, 0., .93);
+      outgoingLight *= vec3(1.06, 1., .90) * (.92 + .22 * f + .10 * nn.x) * (1. + .10 * a1) * mix(.86, 1.08, clamp(vNu.y / 1.49, 0., 1.)); diffuseColor.a = clamp(d, 0., .93);
       #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'int-net'; return m;

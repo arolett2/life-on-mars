@@ -6,7 +6,7 @@ World coordinates come from the city plan. Every visible mesh is NC_ (no collisi
   Atlas: PIL pictures packed into assets/sets/<room>_art.webp, used through materials named slot~art=<file>"""
 import faulthandler; faulthandler.dump_traceback_later(45, repeat=True)
 import sys, os, json, math, random, inspect
-sys.path.insert(0, '/root/w/game/tools/bl')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit; from kit import *
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter

@@ -14,7 +14,7 @@ export function createFlamePass(engine, billow) {
       id = dc < db ? vec4(atan(c.y, c.x + 1e-6), 1. + dc / Rc, ka * .137, Rc) : vec4(atan(b.y, b.x + 1e-6), 1. + db / Rb, .5 + kb * .173, Rb); return smin(dc, db, .15 + max(s, 0.) * .10); }
     vec3 ramp(float h){ h = clamp(h, 0., 1.25); float h2 = h * h; return vec3(1., mix(.20, .66, smoothstep(.1, 1.1, h)), mix(.02, .34, smoothstep(.3, 1.2, h))) * (2.6 * h + 34. * h2 * h2 * h); }
     void main(){ gl_FragColor = vec4(0.); if (uPow < .003) return; vec4 q = uProjInv * vec4(vUv * 2. - 1., 1., 1.); vec3 rw = normalize((uCamW * vec4(q.xyz / q.w, 0.)).xyz); vec3 vp = viewPos(tD, vUv); float ts = length(vp); vec4 sm = texture2D(tSm, vUv); float sd0 = texture2D(tSd, vUv).x;
-      vec3 ro = (uInv * vec4(uCam, 1.)).xyz, rd = (uInv * vec4(rw, 0.)).xyz; float te = ts; if (sm.a < .5) te = min(te, sd0 + 1.);
+      vec3 ro = (uInv * vec4(uCam, 1.)).xyz, rd = (uInv * vec4(rw, 0.)).xyz; float te = ts; float veil = sm.a * sm.a; if (veil < .004) te = min(te, sd0 + 1.); // smoke in front dims the fire by as much as it hides
       // glow in the hazy air round it
       { vec3 A = vec3(0., Y0, 0.), u = vec3(0., -1., 0.); float b = dot(rd, u), c = dot(rd, ro - A), f = dot(u, ro - A), dn = max(1. - b * b, 1e-4); float tc = (b * f - c) / dn, sc = clamp(f + b * tc, 0., uLen * .8); tc = clamp(dot(A + u * sc - ro, rd), 0., te); float dm = length(ro + rd * tc - A - u * sc);
         gl_FragColor.rgb += vec3(1., .47, .13) * uGlow * uPow * (1.1 * exp(-dm / 5.) + .16 * exp(-dm / 22.)) * smoothstep(-10., 12., te - length(A + u * sc - ro) + 14.); }
@@ -30,11 +30,12 @@ export function createFlamePass(engine, billow) {
         sd += turb * ((.60 - n) * 7. + (.5 - low) * 5.) + (.6 - n1.b) * .25 * smoothstep(.5, 6., s);
         dt = sd > 0. ? max(sd * .6, .14) : mix(.22, .62, mg); float den = smoothstep(.0, -.35 - turb * .9, sd); if (den <= 0.) continue;
         // streaks along the curtains
-        vec4 k = textureLod(tB, vec3(cos(id.x) * .16, s * .012 - uTime * .9, sin(id.x) * .16) + id.z, 0.); float str = smoothstep(.25, .75, k.b * .6 + k.g * .25 + (k.a - .5) * .9); float cur = 1. - smoothstep(10., 34., s); float shell = mix(1., smoothstep(.15, .85, id.y), exp(-s / 3.));
+        vec4 k = textureLod(tB, vec3(cos(id.x) * .16, s * .012 - uTime * .9, sin(id.x) * .16) + id.z, 0.); float str = smoothstep(.25, .75, k.b * .6 + k.g * .25 + (k.a - .5) * .9); float cur = 1. - smoothstep(10., 34., s); vec4 k2 = s > 17. ? vec4(.6) : textureLod(tB, vec3(cos(id.x) * .47, s * .016 - uTime * 1.3, sin(id.x) * .47) + id.z * 2., 0.); float fine = smoothstep(.40, .74, k2.g * .45 + k2.b * .35 + k2.r * .2), young = smoothstep(11., 3., s + (k.a - .5) * 10.); float shell = mix(1., smoothstep(.15, .85, id.y), exp(-s / 3.));
         float heat = 1.12 - .22 * x + (.15 + turb) * ((n - .60) * 1.6 + (low - .5) * .8); heat *= mix(1., (.24 + 1.0 * str) * shell, cur * .8); heat = max(heat, 0.) * smoothstep(.0, -.8 - turb, sd) + .16 * den;
         // burnt out: first pale violet and clear, then thin tan smoke that is soon gone
-        float gone = smoothstep(.92, 1.16, x), hole = smoothstep(.50 + .14 * smoothstep(.6, 1.25, x), .70 + .06 * x, n + (low - .5) * .3); vec3 cold = mix(vec3(1.5, 1.32, 2.1) * (.35 + 1.9 * hole * hole), vec3(.95, .74, .54) * 1.1, gone);
-        float sig = mix(mix(1.3, .55, mg), mix(.34, .07, gone) * hole * smoothstep(1.42, 1.1, x), tail) * den * mix(.10 + .90 * smoothstep(.15, .55, heat), 1., tail); float al = 1. - exp(-sig * dt); L += Tr * al * mix(ramp(heat), cold, tail); Tr *= 1. - al; if (Tr < .01) break; }
+        float gone = smoothstep(.92, 1.16, x), hole = smoothstep(.50 + .14 * smoothstep(.6, 1.25, x), .70 + .06 * x, n + (low - .5) * .3); vec3 gold = mix(vec3(.9, .16, .015) * .5, vec3(1., .40, .055) * 8., pow(clamp(str * .5 + fine * .8 - .15, 0., 1.), 2.)) * mix(.4, 1., shell); // the first metres: curtains of burning film, yellow threads with dark gaps between them
+        vec3 cold = mix(vec3(1.5, 1.32, 2.1) * (.35 + 1.9 * hole * hole), vec3(.95, .74, .54) * 1.1, gone);
+        float sig = mix(mix(1.3, .55, mg), mix(.34, .07, gone) * hole * smoothstep(1.42, 1.1, x), tail) * den * mix(.10 + .90 * smoothstep(.15, .55, heat), 1., tail); sig *= 1. + 3. * young * (1. - mg); float al = (1. - exp(-sig * dt)) * (t > sd0 + 1. ? veil : 1.); L += Tr * al * mix(mix(ramp(heat), gold, young * (1. - mg)), cold, tail); Tr *= 1. - al; if (Tr < .01) break; }
       gl_FragColor.rgb += L * uPow; gl_FragColor.a = (1. - Tr) * min(uPow * 1.5, 1.); }`, U);
   return { U, draw(target, st) { const c = engine.camera; U.uCamW.value.copy(c.matrixWorld); U.uCam.value.setFromMatrixPosition(c.matrixWorld); Object.assign(U.tD, { value: st.depth }); U.tSm.value = st.smoke.textures[0]; U.tSd.value = st.smoke.textures[1]; U.uPx.value = 2 * Math.tan(c.fov * Math.PI / 360) / target.height; engine.pass(m, target); }, dispose() { m.dispose(); } };
 }

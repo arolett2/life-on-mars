@@ -2,6 +2,7 @@
 //   getMat('slot@RRGGBB~k=v,k=v', opts?)  -> THREE.Material, cached
 //     options (in the name or in opts): rough (sets average roughness), metal, scale (pattern size x), dust, wear, wet 0..1,
 //     streak 0..1 (water runs on walls), macro (large scale variation, 1 = normal), n (normal strength),
+//     con (contrast of the pattern around its own mean colour, 1 = as drawn),
 //     triplanar (world-space projection: terrain, rock, meshes without metre UVs), local (noise follows the object: vehicles, props that move),
 //     e (emission), opacity, map / emissiveMap (textures; for screen), side, dustColor (THREE.Color)
 //   Average albedo = slot texture x tint. Paint, cloth, plastic and carpet textures are near neutral, so there a tint is close to the final colour.
@@ -61,13 +62,14 @@ export function parseName(name) {
 }
 
 const VERT_PARS = `
+flat varying vec3 vMeanC, vMeanO; uniform sampler2D tC, tO; uniform float uCon;
 varying vec2 vLuv; varying vec3 vLwp;
 #ifdef LOM_LOCAL
 varying vec3 vLn;
 #endif
 `;
 const VERT_MAIN = `
-vLuv = uv;
+vLuv = uv; vMeanC = vMeanO = vec3(0.5); if (uCon != 1.0) { vMeanC = max(textureLod(tC, vec2(.5), 14.0).rgb, vec3(.002)); vMeanO = textureLod(tO, vec2(.5), 14.0).xyz; }
 #if defined( USE_SKINNING ) || defined( LOM_LOCAL )
   vLwp = position;
 #else
@@ -78,6 +80,7 @@ vLuv = uv;
 #endif
 `;
 const FRAG_PARS = `
+flat varying vec3 vMeanC, vMeanO; // mean colour and shine of the texture, looked up once per corner and not per pixel
 varying vec2 vLuv; varying vec3 vLwp;
 #ifdef LOM_LOCAL
 varying vec3 vLn;
@@ -86,8 +89,14 @@ uniform sampler2D tC, tN, tO, tG;
 #ifdef LOM_DETAIL
 uniform sampler2D tD; uniform vec2 uDetail;            // metres per repeat, strength
 #endif
-uniform float uTile, uRough, uMetal, uN, uMacro, uStreak, uDust, uWear, uWet;
+uniform float uTile, uRough, uMetal, uN, uMacro, uStreak, uDust, uWear, uWet, uCon;
 uniform vec3 uDustColor, uWearColor; uniform vec2 uWearRM; uniform vec4 uCell; // cell size (m), cells per tile
+#ifdef LOM_FOOT
+uniform vec4 uFoot; uniform float uFootK;               // floor heights, strength: shoes and mops darken the foot of a wall
+#endif
+#ifdef LOM_CONTACT
+uniform sampler2D tCt; uniform vec4 uCt; uniform vec3 uCtY;  // shade where things stand on the floor, see contact.js: picture, its place on the floor; floor height, height of kerbs and rugs, strength
+#endif
 float lomAO = 1.0;
 float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 struct LomS { vec3 c; vec3 n; vec3 o; };
@@ -110,6 +119,9 @@ LomS lomSample(vec2 p, vec2 px, vec2 py) {
   #else
     s.c = textureGrad(tC, u, gx, gy).rgb; s.n = textureGrad(tN, u, gx, gy).xyz; s.o = textureGrad(tO, u, gx, gy).xyz;
   #endif
+  if (uCon != 1.0) { // calm surfaces: the pattern keeps its mean colour and shine and loses contrast. Highest mip = mean
+    vec3 mc = vMeanC; s.c = mc * pow(max(s.c, vec3(.0005)) / mc, vec3(uCon)); vec3 mo = vMeanO; s.o.xy = mix(mo.xy, s.o.xy, uCon);
+  }
   s.n = s.n * 2.0 - 1.0; return s;
 }
 `;
@@ -182,6 +194,11 @@ const FRAG_MAIN = `
     alb *= mix(vec3(1.0), vec3(.50, .455, .40), s); ro = mix(ro, ro * .82, s);
   #endif
 
+  #ifdef LOM_FOOT
+    { vec4 hv = vLwp.yyyy - uFoot; hv += step(hv, vec4(-.03)) * 1e3; float hf = max(min(min(hv.x, hv.y), min(hv.z, hv.w)), 0.);
+      alb *= 1.0 - uFootK * wall * exp(-hf * 6.5) * clamp(.25 + g1.r * 1.1 + (g2.r - .5) * .8, 0., 1.); }
+  #endif
+
   #ifdef LOM_WEAR
     vec3 dN = fwidth(Nw); float curv = length(dN) / max(length(fwidth(vLwp)), 1e-5);     // 1/m: rounded edges only
     float ed = smoothstep(18.0, 90.0, curv) * (1.0 - smoothstep(4.0, 14.0, dist));
@@ -202,7 +219,7 @@ const FRAG_MAIN = `
   #ifdef LOM_DUST
     vec3 nwp = inverseTransformDirection(nrm, viewMatrix);
     float up = clamp(Nw.y * .75 + nwp.y * .25, 0.0, 1.0), dn = texture2D(tG, wq * .71).r;
-    float dm = smoothstep(.98 - uDust * .95, 1.52 - uDust * .95, up * .85 + (dn - .5) * .75 + (1.0 - ao) * .9 + uDust * .06);
+    float dm = smoothstep(.98 - uDust * .95, 1.52 - uDust * .95, up * .85 + (dn - .5) * .75 + (1.0 - ao) * .9 + uDust * .06) * smoothstep(0.0, .04, uDust);
     float film = uDust * (.10 + .30 * dn) * (.45 + .55 * up);
     float dd = clamp(max(dm * .94, film), 0.0, 1.0);
     alb = mix(alb, uDustColor * (.86 + .28 * dn), dd); ro = mix(ro, .96, dd); me *= 1.0 - dd; nrm = normalize(mix(nrm, Ng, dm * .55));
@@ -211,6 +228,10 @@ const FRAG_MAIN = `
   // distant bumps become roughness instead of sparkle (Toksvig)
   float va = max(.985 - nLen, 0.0) / max(nLen, .2) * uN * uN; float a2 = ro * ro; ro = pow(min(a2 * a2 + va * .9, 1.0), .25);
   diffuseColor.rgb = clamp(alb, 0.0, .95); roughnessFactor = clamp(ro, .03, 1.0); metalnessFactor = me; normal = nrm; lomAO = ao;
+  #ifdef LOM_CONTACT
+    { float hc = vLwp.y - uCtY.x; if (hc > -.16 && hc < uCtY.y + .30) { vec2 cq = (vLwp.xz + Nw.xz * .035 - uCt.xy) * uCt.zw; float kc = pow(texture2D(tCt, cq).r, 1.7 * max(uCtY.z, 1.)), up = smoothstep(.6, .9, Nw.y);
+        kc = mix(1., kc, min(uCtY.z, 1.) * mix((1. - smoothstep(.0, .30, hc)) * .8, 1. - smoothstep(uCtY.y, uCtY.y + .02, hc), up) * step(0., min(min(cq.x, cq.y), min(1. - cq.x, 1. - cq.y)))); diffuseColor.rgb *= kc; lomAO *= kc; } }
+  #endif
   #ifdef LOM_GLASS
     lomFilm = S.o.z;
   #endif
@@ -285,7 +306,7 @@ export function getMat(name, opts = {}) {
     const tile = s.tile * scale, cell = s.cell || [1, 1], det = DETAIL[s.detail] || [1, 0];
     m.userData.lom = {
       tC: t.tC, tN: t.tN, tO: t.tO, tG: shared.tG, uTile: { value: tile }, uRough: { value: o.rough !== undefined ? o.rough / s.rough : 1 }, uMetal: { value: o.metal !== undefined ? (s.metal > 0.05 ? o.metal / s.metal : 1) : 1 },
-      uN: { value: o.n ?? 1 }, uMacro: { value: (o.macro ?? 1) * (s.macro ?? (s.big ? 1 : 0.4)) }, uStreak: { value: streak }, uDust: { value: dust }, uWear: { value: wear }, uWet: { value: wet },
+      uN: { value: o.n ?? 1 }, uMacro: { value: (o.macro ?? 1) * (s.macro ?? (s.big ? 1 : 0.4)) }, uStreak: { value: streak }, uDust: { value: dust }, uWear: { value: wear }, uWet: { value: wet }, uCon: { value: o.con ?? 1 },
       uDustColor: { value: o.dustColor || MARS_DUST }, uWearColor: { value: new THREE.Color(...bare[0]) }, uWearRM: { value: new THREE.Vector2(bare[1], bare[2]) },
       uCell: { value: new THREE.Vector4(cell[0] * scale, cell[1] * scale, Math.round(s.tile / cell[0]), Math.round(s.tile / cell[1])) }, uDetail: { value: new THREE.Vector2(det[0], det[1]) },
     };

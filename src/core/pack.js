@@ -1,4 +1,4 @@
-// The published build joins its short sounds into one file (tools/pack.mjs). This serves them back to fetch() and to three's image loader by their normal path.
+// The published build joins small files that are loaded together (tools/pack.mjs). This serves them back to fetch() and to three's image loader by their normal path.
 // In development window.LOM_PACKS is not set and every file is read directly.
 import * as THREE from 'three';
 export async function initPacks() {

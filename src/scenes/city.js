@@ -2,6 +2,11 @@
 // the shaft of daylight, the freight tram, people and sound.
 import * as THREE from 'three';
 import { loadSet } from '../core/set.js';
+import { calm } from './calm.js';
+import { clear, dress } from './city_props.js';
+import { vaultRock, heapRock, breakUp } from './city_rock.js';
+import { road } from './city_road.js';
+import { contactMap, useContact } from '../lib/contact.js';
 import { applyProbe, basePatch, cloneMaterial } from '../core/shading.js';
 import { createCityFinds } from './city_finds.js';
 import { createTown } from './city_people.js';
@@ -66,8 +71,10 @@ function makeWindows(list) {
         vec3 back = bulb * (.55 + .35 * smoothstep(-hs.y, hs.y, q.y)) * (kind > 2.5 ? .13 : 1.);
         if (s1 > .35) { float net = .42 + .22 * sin(q.x * 60. + sin(q.x * 13.) * 2.); col = mix(col, back * vec3(.8, .78, .70) * .55, net * step(kind, .5)); }
         col = mix(col, cc * back * fold * .85, step(open, abs(q.x)));
-        // pots and jars on the sill
-        if (kind < .5 && s4 > .45) { vec2 z = q - vec2((fract(vS * 77.) - .5) * hs.x * 1.2, -hs.y); float leaf = length((z - vec2(0., .27)) * vec2(1., .9)) - .10 - .09 * vn(z * 24. + vS * 50.); float pot = max(abs(z.x) - .07 - z.y * .12, z.y - .15); if (min(leaf, pot) < 0.) col = leaf < pot ? vec3(.05, .075, .025) + col * .05 : vec3(.12, .05, .03); }
+        // pots on the sill: single leaves with a vein, dark against the room and glowing where the lamp shines through; every other one is a jar or a row of books
+        if (kind < .5 && s4 > .45) { vec2 z = q - vec2((fract(vS * 77.) - .5) * hs.x * 1.2, -hs.y); float sz = .75 + .5 * fract(vS * 419.), sp = fract(vS * 613.);
+          if (abs(z.x) < .34 && z.y < .62) { float pot = max(abs(z.x) - .055 * sz - z.y * .16, z.y - .13 * sz); vec3 pc = pick(fract(vS * 211.), vec3(.22, .085, .045), vec3(.30, .27, .22), vec3(.07, .10, .12), vec3(.25, .13, .07)); if (pot < 0.) col = pc * (.25 + .5 * smoothstep(.06, -.05, z.x)) * (z.y > .105 * sz ? 1.25 : 1.) + bulb * .015;
+            for (int i = 0; i < 11; i++) { float k = float(i), h = h21(vec2(k, floor(vS * 997.))), a = (k - 5.) * (sp > .5 ? .30 : .17) + (h - .5) * .35, L1 = (sp > .5 ? .17 : .30) * sz * (.65 + .6 * h), W = sp > .5 ? .036 * sz : .013 * sz; vec2 o = z - vec2((h - .5) * .05, .12 * sz + (sp > .5 ? .10 * h * sz : 0.)), dr = vec2(sin(a), cos(a)), l = vec2(dot(o, dr), dot(o, vec2(dr.y, -dr.x))); l.y += l.x * l.x * sign(a) * (sp > .5 ? .9 : 1.5); float u = l.x / L1; if (u < 0. || u > 1.) continue; float w = W * pow(max(sin(3.1416 * pow(u, .75)), 0.), .8); if (abs(l.y) < w) { float vein = 1. - smoothstep(.0, .0022, abs(l.y)); col = mix(vec3(.018, .034, .010), vec3(.060, .085, .018), h) * (.6 + .9 * step(0., l.y * (h - .5))) + back * vec3(.10, .15, .02) * (.25 + .75 * h) + vein * .02; } } } }
         
         return col * (kind > 2.5 ? 1. : lit * .62);
       }
@@ -101,7 +108,7 @@ function makePuffs(items, pool) { // {p, kind 0 steam 1 jet 2 mote, seed, dir}
     vec3 LIT(vec3 p) { vec3 v = normalize(p - cameraPosition), L = normalize(uPool + vec3(0., 1.6, 0.) - p); float f = pow(max(dot(v, L), 0.), 3.), low = exp(-max(p.y - uPool.y, 0.) * 1.6); return vec3(.34, .36, .37) + vec3(1., .72, .46) * (f * .75 + low * .42); }
     void main() { vUv = uv; vSd = aP.w; vec3 p = aP.xyz; float s, a, r = 0.; vec3 c = vec3(1.), st = vec3(0.); float uG = mix(.5, 1., uJet);
       if (aK.x < .5) { float l = fract(uT * .11 + aP.w); p += vec3(.35 * l * sin(aP.w * 40. + uT * .3), l * 2.8, .3 * l * cos(aP.w * 31.)); s = .35 + l * 1.5; a = .06 * smoothstep(0., .12, l) * (1. - l) * (1. - l); c = vec3(.55, .40, .27); r = aP.w * 6.28 + uT * .15; }
-      else if (aK.x < 1.5) { float v0 = mix(.85 + .25 * sin(uT * 1.7 + aK.z * 5.), 2.75, uJet), l = fract(uT * .8 / mix(.45, 1.45, uJet) + aP.w), t = l * v0 / 1.9; vec2 o = vec2(cos(aK.z), sin(aK.z)); float v = v0 + .12 * sin(aP.w * 90.) * uJet; p.y += v * t - 1.85 * t * t; p.xz -= o * t * .42 + vec2(sin(aP.w * 50.), cos(aP.w * 70.)) * .05 * t; float br = smoothstep(.12, .75, l); p.xz += vec2(sin(aP.w * 511.), cos(aP.w * 733.)) * .075 * br * t; s = mix(.030, .0085 + .010 * fract(aP.w * 91.), br); a = mix(.22, .46, br) * smoothstep(-.02, .03, p.y - aP.y) * uG; c = LIT(p); st = vec3(-o.x * .42, v - 3.7 * t, -o.y * .42) * mix(.030, .013, br); }
+      else if (aK.x < 1.5) { float v0 = mix(.85 + .25 * sin(uT * 1.7 + aK.z * 5.), 2.75, uJet), rt = uT * .8 / mix(.45, 1.45, uJet) + aP.w, l = fract(rt), t = l * v0 / 1.9; vec2 o = vec2(cos(aK.z), sin(aK.z)); vec3 R = fract(sin(aP.w * vec3(9131.7, 7717.3, 5303.9)) * 43758.5) - .5, Q = R * abs(R) * 4.; float v = v0 + (.16 * R.z + .05 * sin(floor(rt) * 2.4 + aK.z)) * uJet; p.y += v * t - 1.85 * t * t; float br = smoothstep(.10, .70, l); p.xz -= o * t * (.42 + .10 * Q.z); p.xz += Q.xy * (.016 + .030 * t + .15 * br * t); s = mix(.017, .0055 + .010 * fract(aP.w * 911.) * fract(aP.w * 911.), br); a = mix(.30, .50, br) * smoothstep(-.02, .03, p.y - aP.y) * uG; c = LIT(p); st = vec3(-o.x * .42, v - 3.7 * t, -o.y * .42) * mix(.030, .013, br); }
       else if (aK.x > 2.5) { float l = fract(uT * .30 + aP.w); vec2 o = vec2(cos(aK.z), sin(aK.z)); p.xz -= o * (.15 + .55 * l) + vec2(sin(aP.w * 50.), cos(aP.w * 70.)) * .16; p.y += (aK.y > 1.5 ? .05 : .55) * (1. - l * .3) + .15 * sin(aP.w * 30.); s = .20 + .42 * l; a = .115 * sin(l * 3.1416) * uJet; c = LIT(p); r = aP.w * 6.28; }
       else { p += .35 * vec3(sin(uT * .11 + aP.w * 50.), sin(uT * .07 + aP.w * 80.), cos(uT * .09 + aP.w * 30.)); s = .012 * aK.y; a = .55; c = vec3(1.7, 1.35, 1.0); }
       vC = vec4(c, a); vec4 mv = viewMatrix * vec4(p, 1.); vec2 q = position.xy; q = vec2(q.x * cos(r) - q.y * sin(r), q.x * sin(r) + q.y * cos(r));
@@ -130,23 +137,6 @@ function makeSkyDisc(data, dir) {
     fragmentShader: `uniform vec3 uS; varying vec3 vP; ${NOISE} void main() { vec3 d = normalize(vP - cameraPosition); float s = max(dot(d, uS), 0.); float cl = fbm(d.xz / max(d.y, .2) * vec2(3., 9.)); vec3 c = mix(vec3(.62, .34, .18), vec3(.86, .60, .42), smoothstep(.35, .75, cl)) * .15; c += vec3(1., .82, .66) * (pow(s, 24.) * .05 + pow(s, 500.) * 1.1 + smoothstep(.99985, .99993, s) * 90.); gl_FragColor = vec4(c, 1.); }` });
   const o = new THREE.Mesh(new THREE.CircleGeometry(11, 40), m); o.rotation.x = Math.PI / 2; o.position.copy(V(...data.sky)); o.castShadow = false; o.name = 'sky'; return o;
 }
-// ---- the rock of the tube: baked light knows nothing of the small relief, so the bake is re-aimed at the nearest floodlight
-function rockMaterial(src, floods) {
-  const m = cloneMaterial(src), base = m.onBeforeCompile, F = floods.map((p) => V(...p)); m.customProgramCacheKey = () => 'city-rock';
-  m.onBeforeCompile = function (s, r) {
-    base.call(this, s, r); s.uniforms.uFl = { value: F };
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uFl[${F.length}]; float rockGain = 1.; ${NOISE}
-      float rockH(vec3 p) { float y = -p.z; vec2 q = vec2(atan(p.y - 4., p.x) * 24., y); float a = vn(q * vec2(.9, .28)), b = vn(q * vec2(2.4, 1.1) + 7.), c = vn(q * 5.3 + 3.); float rope = 1. - abs(2. * vn(q * vec2(1.3, .42) + a * 1.5 + 11.) - 1.); return a * .34 + b * .15 + c * .055 + rope * rope * .20; }`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      { vec3 Vq = -vViewPosition, sx = dFdx(Vq), sy = dFdy(Vq), R1 = cross(sy, normal), R2 = cross(normal, sx); float fd = dot(sx, R1), hh = rockH(vLwp), far = 1. - smoothstep(35., 120., length(Vq));
-        vec3 gN = normalize(nonPerturbedNormal); vec3 gr = sign(fd) * (dFdx(hh) * R1 + dFdy(hh) * R2); normal = normalize(abs(fd) * normal - gr * (.35 + .65 * far) * .62);
-        float y = -vLwp.z; int k = int(clamp(floor((y - 2.5) / 13. + .5), 0., ${(F.length / 2 - 1).toFixed(1)})) * 2 + (vLwp.x > 0. ? 0 : 1); vec3 L = normalize((viewMatrix * vec4(normalize(uFl[k] - vLwp) + vec3(0., .12, 0.), 0.)).xyz); float g0 = dot(gN, L), g1 = dot(normal, L);
-        rockGain = mix(1., clamp((g1 + .22) / (max(g0, 0.) + .22), .12, 2.6), .92); 
-        vec2 q = vec2(atan(vLwp.y - 4., vLwp.x) * 24., y); float mn = smoothstep(.52, .80, vn(q * vec2(.32, .07) + 3.) * .7 + vn(q * vec2(1.9, .5)) * .3), ox = smoothstep(.5, .8, vn(q * .16 + 20.)); diffuseColor.rgb = diffuseColor.rgb * mix(1.7, 2.6, smoothstep(.2, .7, hh)) * mix(vec3(1.), vec3(1.25, .92, .72), ox) + vec3(.085, .070, .055) * mn; diffuseColor.rgb = min(diffuseColor.rgb, vec3(.42)); }`)
-      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += lightMapIrradiance;', 'irradiance += lightMapIrradiance * rockGain;')); };
-  return m;
-}
-
 // ---- draw-call savings: everything unlit by the lightmap is merged by finish, the paint or glow colour moves into the vertices
 function mergeByFinish(list, ctx, own) {
   const groups = new Map(), v = new THREE.Vector3(), N = new THREE.Matrix3(), out = [];
@@ -197,6 +187,7 @@ function roomSeen(id, x, y) {
   return false;
 }
 
+const FLOOR = /^(concrete|terrazzo|asphalt|marble|tile|linoleum)/;
 export default {
   id: 'city',
   async load(ctx, progress = () => {}) {
@@ -204,14 +195,14 @@ export default {
     progress(0.05, 'Novy Rassvet');
     const tex = (f, srgb) => tl.loadAsync(url(f)).then((t) => { t.flipY = false; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
     const [set, data, signs, mc, mn, mo, goods] = await Promise.all([loadSet(url('city.glb'), ctx), fetch(url('city.json')).then((r) => r.json()), tex('city_signs.webp', true), tex('city_mural_c.webp', true), tex('city_mural_n.webp'), tex('city_mural_orm.webp'), tex('city_goods.webp', true)]);
-    progress(0.6); scene.add(set.root);
+    progress(0.6); scene.add(set.root); clear(set.root, data);
     // --- materials made here: printed signs, mural
-    let shade = null; const rock = new Map(), groups = { shops: [], street: [], plaza: [], tube: [], hall: [], x: [] }, neon = [], tramParts = [], own = [], loose = [];
-    set.root.traverse((o) => { if (!o.isMesh || !o.visible) return; let nm = ''; for (let u = o; u && u !== set.root; u = u.parent) nm += '|' + (u.userData.name || u.name); const slot = o.material.name; for (const k in groups) if (nm.includes('NC_' + k)) groups[k].push(o); if (nm.includes('NC_tube') && /^basalt/.test(slot) && o.material.lightMap) { if (!rock.has(o.material)) rock.set(o.material, rockMaterial(o.material, data.floods)); o.material = rock.get(o.material); } if (nm.includes('DYN_tram')) { if (!/^glass/.test(slot)) { tramParts.push(o); return; } tramParts.push(o); }
+    let shade = null; const rock = new Map(), groups = { shops: [], street: [], plaza: [], tube: [], hall: [], x: [] }, neon = [], tramParts = [], own = [], loose = [], live = [];
+    set.root.traverse((o) => { if (!o.isMesh || !o.visible) return; let nm = ''; for (let u = o; u && u !== set.root; u = u.parent) nm += '|' + (u.userData.name || u.name); const slot = o.material.name; for (const k in groups) if (nm.includes('NC_' + k)) groups[k].push(o); if (nm.includes('NC_tube') && /^basalt/.test(slot) && o.material.lightMap) { if (!rock.has(o.material)) rock.set(o.material, vaultRock(o.material, data.floods)); o.material = rock.get(o.material); } if (nm.includes('NC_plaza') && /^basalt/.test(slot)) { o.updateWorldMatrix(true, false); const c = V(data.pool[0], data.pool[1], 0), b = new THREE.Box3().setFromObject(o); if (b.min.distanceTo(c) < 9 && b.max.distanceTo(c) < 9) { const g = breakUp(o.geometry, o.matrixWorld, { mid: c }); o.geometry.dispose(); o.geometry = g; if (!rock.has(o.material)) rock.set(o.material, heapRock(o.material, c)); o.material = rock.get(o.material); console.info('heap', g.index.count / 3); } } if (nm.includes('DYN_tram')) { if (!/^glass/.test(slot)) { tramParts.push(o); return; } tramParts.push(o); }
       else if (!o.geometry.attributes.uv1 && !/^(glass|paper~|emissive@FFFFFF~e=1.01|emissive@FF5A3A~e=11)/.test(slot)) { loose.push(o); return; }
       { const g = o.geometry; if (g.attributes.color_1) { g.setAttribute('color', g.attributes.color_1); g.deleteAttribute('color_1'); } }
       if (o.geometry.attributes.color && !o.material.vertexColors) { o.material.vertexColors = true; o.material.needsUpdate = true; }
-      const like = (p) => { const m = new THREE.MeshStandardMaterial(p), s = o.material; m.lightMap = s.lightMap; m.lightMapIntensity = s.lightMapIntensity; m.defines = { ...m.defines, LM_SPEC_OCC: '', LM_FULL: '' }; own.push(m); return m; };
+      const like = (p) => { const m = new THREE.MeshStandardMaterial(p), s = o.material; m.lightMap = s.lightMap; m.lightMapIntensity = s.lightMapIntensity; m.defines = { ...m.defines, LM_SPEC_OCC: '', LM_FULL: '', LM_SPLIT: '' }; own.push(m); return m; };
       if (slot.startsWith('mosaic')) o.material = like({ map: mc, normalMap: mn, normalScale: new THREE.Vector2(0.8, 0.8), roughnessMap: mo, metalnessMap: mo, roughness: 1, metalness: 1 });
       else if (slot.startsWith('paper~rough=.62')) o.material = like({ map: goods, roughness: 0.62 });
       else if (slot.startsWith('paper~rough=.61')) o.material = like({ map: signs, roughness: 0.55, alphaTest: 0.5 });
@@ -220,8 +211,10 @@ export default {
       if (slot === 'emissive@FF5A3A~e=11') { o.material = o.material.clone(); own.push(o.material); neon.push(o.material); for (const k in groups) groups[k] = groups[k].filter((q) => q !== o); }
       if (/^glass/.test(slot)) o.castShadow = false;
       if (/^glass(@|$)/.test(slot)) { o.material = cloneMaterial(o.material); o.material.color.setScalar(0.01); own.push(o.material); }
-      if (/^glass_frosted/.test(slot)) { o.material = cloneMaterial(o.material); o.material.color.multiplyScalar(0.3); own.push(o.material); } });
-    set.colliders.length && player.setColliders(set.colliders); const merged = mergeByFinish(loose, ctx, own); merged.forEach((o) => { scene.add(o); if (o.name !== 'merged_glow') groups.x.push(o); });
+      if (/^glass_frosted/.test(slot)) { o.material = cloneMaterial(o.material); o.material.color.multiplyScalar(0.3); own.push(o.material); o.receiveShadow = true; /* or the skylight beam shines on it through the rock */ } });
+    set.colliders.length && player.setColliders(set.colliders); const merged = mergeByFinish(loose, ctx, own); merged.forEach((o) => { scene.add(o); if (o.name !== 'merged_glow') groups.x.push(o); }); calm(scene, { wet: 0.16, by: { asphalt: [0.9, 0.4, 0.8, 0.4, 0, 0.8], concrete_floor: [0.42, 0.45, 0.45, 0.12, 0, 0.45, 0], basalt: [0.45, 0.2, 0.5, 0.4, 0, 0.6] } });   // quiet surfaces, see calm.js
+    for (const o of rails(scene, own)) { scene.add(o); if (o.name === 'rails') groups.street.push(o); }   // LOOK: worn steel in a dark joint, not a white line. In the group, so that it gets the street's reflections
+    live.push(road(scene));   // LOOK: tracks, patches and gutters in the asphalt
     // goods behind the glass: one half for the street, one for the square, each drawn only from where its windows can be read
     const goodsNear = { street: [], plaza: [] };
     for (const o of [...groups.shops]) { const g = o.geometry, p = g.attributes.position, ix = g.index, A = [], B = [], w = new THREE.Vector3(); o.updateWorldMatrix(true, false); for (let i = 0; i < ix.count; i += 3) { w.fromBufferAttribute(p, ix.getX(i)).applyMatrix4(o.matrixWorld); (-w.z < 45.05 ? A : B).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
@@ -238,12 +231,12 @@ export default {
     const tramBox = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.4, 5.3).translate(0, 1.3, 0), new THREE.MeshBasicMaterial()); tramBox.visible = true; tramBox.material.colorWrite = false; tramBox.material.depthWrite = false; tram.add(tramBox);
     const pf = []; let sd = 1; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     (data.inst.steam || []).forEach((v) => { for (let i = 0; i < 12; i++) pf.push({ p: V(v[0], v[1], v[2]), kind: 0, seed: (i + rnd() * 0.5) / 12 }); });
-    (data.inst.jet || []).forEach((v) => { const p = V(v[0], v[1], v[2] + 0.02), c = V(data.pool[0], data.pool[1], 0), a = Math.atan2(p.z - c.z, p.x - c.x); for (let i = 0; i < 210; i++) pf.push({ p, kind: 1, seed: (i + rnd()) / 210, a }); for (let i = 0; i < 9; i++) pf.push({ p, kind: 3, seed: (i + rnd()) / 9, a, s: 1 + (i % 3 ? 1 : 0) }); });
+    (data.inst.jet || []).forEach((v) => { const p = V(v[0], v[1], v[2] + 0.02), c = V(data.pool[0], data.pool[1], 0), a = Math.atan2(p.z - c.z, p.x - c.x); for (let i = 0; i < 380; i++) pf.push({ p, kind: 1, seed: (i + rnd()) / 380, a }); for (let i = 0; i < 9; i++) pf.push({ p, kind: 3, seed: (i + rnd()) / 9, a, s: 1 + (i % 3 ? 1 : 0) }); });
     for (let i = 0; i < 700; i++) { const h = rnd() * 16 + 0.2, a = rnd() * 6.28, r = Math.sqrt(rnd()) * 3.6; pf.push({ p: V(...data.patch, 0).addScaledVector(beamDir, h).add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)), kind: 2, seed: rnd(), s: 0.5 + rnd() }); }
     const puffs = makePuffs(pf, V(...data.pool.slice(0, 3))); scene.add(puffs); const beam = makeBeam(data, beamDir), sky = makeSkyDisc(data, beamDir); scene.add(beam, sky);
 
-    const look = { exposure: 1.0, auto: [-1.2, 2.6], bloom: 0.09, ao: 1, aoRadius: 0.7, contrast: 1.14, saturation: 1.02, tint: [0.985, 1.0, 1.03], vignette: 0.28, grain: 0.02, fov: 68, near: 0.05, far: 420,
-      fog: { density: 0.0085, height: 70, base: 0, color: [0.054, 0.053, 0.058], max: 0.96 }, shafts: null };
+    const look = { exposure: 1.0, auto: [-1.2, 2.6], bloom: 0.055, ao: 0.7, aoRadius: 0.35, contrast: 1.15, saturation: 0.94, sharp: 0.2, tint: [0.985, 1.0, 1.03], vignette: 0.28, grain: 0.02, fov: 68, near: 0.05, far: 420,
+      fog: { density: 0.0065, height: 70, base: 0, color: [0.054, 0.053, 0.058], max: 0.96 }, shafts: null };
     // --- interiors, built by another module
     let interiors = null;
     try { const I = await import('./interiors.js'); if (I.loadInteriors) { interiors = await I.loadInteriors(ctx, scene); if (interiors?.colliders?.length) player.setColliders([...set.colliders, ...interiors.colliders]); } } catch (e) { console.warn('interiors not available: ' + e.message); }
@@ -251,10 +244,12 @@ export default {
     const works = fence([[[-21.93, -42.6], [-21.93, -47.3]], [[-21.93, -76.6], [-21.93, -78.6]], [[-21.93, -93.7], [-21.93, -104]], [[21.93, -56.6], [21.93, -58.95]], [[21.93, -89.3], [21.93, -104]], [[-13.9, -104], [-11.9, -104]], [[11.9, -104], [13.9, -104]]], { mat: ctx.mats.getMat('metal_painted@B8862C~wear=.6'), step: 1.9, post: [0.045, 1.08, 0.045], rails: [[1.05, 0.04], [0.68, 0.03], [0.32, 0.03]] }); scene.add(works.group);
     const finds = await createCityFinds(ctx, scene, set.colliders, tram); player.setColliders([...set.colliders, ...(interiors?.colliders || []), ...works.colliders, ...finds.colliders]); let safe = null;
     player.addDynamic(tramBox); progress(0.8);
+    const props = await dress(ctx, scene, data); live.push(props); { const c = contactMap(engine, scene, { roots: [scene], y: 0, min: [-22, -95], max: [22, 6], res: 0.025, top: 1.4, cut: 0.25, low: 0.15, skip: (o) => { for (let u = o; u; u = u.parent) if (u === tram) return true; return o.isInstancedMesh; } }); useContact(scene, c, { own: true, only: (m) => FLOOR.test(m.name) && m.userData.calm }); live.push(c); }   // fine shade where things stand
     // --- reflection probes
     engine.look = { ...engine.look, fog: look.fog }; scene.fog = new THREE.FogExp2(0xffffff, 0.0001); const hideP = [tram, puffs, water, beam], cap = (pos, min, max, size = 256) => engine.captureProbe(scene, { pos: V(...pos).toArray(), min: [min[0], min[2], -max[1]], max: [max[0], max[2], -min[1]], size, hide: hideP });
     neon.forEach((m) => { m.emissiveIntensity = 1.5; }); const pS = await cap([0, 24, 2.0], [-6, 0, 0], [6, 47, 13]), pP = await cap([-9, 60.5, 2.0], [-22, 45, 0], [22, 95, 24]), pH = await cap([0, -6, 2.0], [-7, -12, 0], [7, 0, 6.6], 128), probes = [pS, pP, pH];
     finds.light(pS, pP); groups.street.forEach((o) => applyProbe(o, pS)); groups.shops.forEach((o) => applyProbe(o, { id: 's' + pS.id, texture: pS.texture, box: null }, 0.7)); groups.plaza.forEach((o) => applyProbe(o, pP)); groups.hall.forEach((o) => applyProbe(o, pH)); groups.tube.forEach((o) => applyProbe(o, pP, 0.8)); { const pX = { id: 'x' + pP.id, texture: pP.texture, box: null }; groups.x.forEach((o) => applyProbe(o, pX, 0.35)); } applyProbe(tram, pS); applyProbe(works.group, pP, 0.3); applyProbe(water, await cap([-5.6, 66, 1.2], [-22, 45, 0.27], [22, 95, 24]));
+    props.light(pS, pP, pH);
     windows.material.envMap = pP.texture; windows.material.envMapIntensity = 0.8;
 
     if (shade) shade.visible = false; neon.forEach((m) => { m.emissiveIntensity = 11; });   // the static sun shadow is drawn by now
@@ -268,7 +263,7 @@ export default {
       P(c(2), 5.0, 33, Math.PI, 'walk').then((p) => loopWalk(p, [[5.0, 33], [4.75, 30], [4.7, 26], [4.42, 24.4], [4.42, 22.9], [4.95, 21.6], [4.7, 19], [4.7, 14.6], [4.7, 19], [4.95, 21.6], [4.42, 22.9], [4.42, 24.4], [4.7, 26], [4.75, 30], [5.1, 42], [6.2, 47], [8.7, 55.5], [9.1, 63], [8.7, 55.5], [6.2, 47], [5.1, 42]], 1.05)),
       P(c(3), -3.0, 86, 0, 'walk').then((p) => loopWalk(p, [[-3, 86], [-10.5, 80], [-13.4, 68], [-10, 59], [0, 58.8], [10, 59], [11, 70], [10.5, 80], [3, 87]], 1.0)),
       P('crew_01', 14, 90, 0, 'walk').then((p) => loopWalk(p, [[14, 90], [14.8, 72], [12.9, 58.6], [8.9, 55.5], [5, 48], [8.9, 55.5], [12.9, 58.6], [14.8, 72]], 1.2)),
-      P(c(4), -5.45, 27.0, 2.9, 'talk'), P(c(5), -5.35, 25.9, -0.2, 'listen'),
+      P(c(4), -5.45, 27.0, 2.9, 'talk'), P(c(5), -4.95, 25.95, 0.12, 'listen'),
       P(c(6), 8.0, 87.3, 1.5, 'talk'), P(c(7), 6.9, 87.4, -1.6, 'listen'), P(c(8), 7.4, 86.4, Math.PI, 'listen'),
       P(c(2), -11.1, 56.05, Math.PI, 'sit', { seat: 0.44 }), P(c(5), 11.0, 56.05, Math.PI, 'sit', { seat: 0.44 }), P(c(1), 11.8, 56.05, Math.PI, 'sit', { seat: 0.44 }),
       P(c(3), 20.5, 68.0, Math.PI, 'sit_table', { seat: 0.47 }), P(c(6), 20.5, 66.6, 0, 'sit_table', { seat: 0.47 }),
@@ -293,7 +288,9 @@ export default {
     let listenT = 0, heard = null, offTape = null, bed = null, tramSnd = null; const sounds = [], A = ctx.audio, play = (id, o) => { const s = A.play?.(id, o); if (s) sounds.push(s); return s; };
     const near = V(0, 0, 0), cam = engine.camera; let t0 = 0;
     const cards = makeCards(); Object.values(cards).forEach((o) => scene.add(o));
+    let hallOff = false;
     const cull = () => { const x = cam.position.x, y = -cam.position.z; goodsNear.street.forEach((o) => o.layers.set(y < 62 ? 0 : 9)); goodsNear.plaza.forEach((o) => o.layers.set(y > 28 ? 0 : 9)); for (const id in OPENINGS) { const r = interiors?.rooms?.[id]; if (!r) continue; if (r?.group.visible && !within([r.box.min.x - 1, r.box.max.x + 1, -r.box.max.z - 1, -r.box.min.z + 1], x, y) && !roomSeen(id, x, y)) r.group.visible = false; cards[id].visible = !r.group.visible; }
+      { const deep = x < -6.6 && y > 20 && y < 37 && y + (2 - y) * (-6 - x) / (4.7 - x) < 22.3; if (deep !== hallOff) { hallOff = deep; groups.hall.forEach((o) => o.traverse((q) => { if (deep) { q.userData.mask0 = q.layers.mask; q.layers.mask = 0; } else if (q.userData.mask0 !== undefined) q.layers.mask = q.userData.mask0; })); } }   // LOOK: from deep in the bar no line of sight through its door or windows reaches the gate hall
       const indoors = !!interiors?.inside?.(cam.position); folk.forEach((p) => { const q = p.root.position; p.root.visible = indoors || clearLine(x, y, q.x - 0.4, -q.z) || clearLine(x, y, q.x + 0.4, -q.z); }); };
     const settle = () => { for (let i = 0; i < 3; i++) interiors?.update?.(0.16, 0); cull(); for (let i = 0; i < 20; i++) setLamps(0.1); };
     const setLamps = (dt) => { const cp = cam.position, w = lamps.map((l) => ({ l, d: l.p.distanceTo(cp) })).sort((a, b) => a.d - b.d).slice(0, pool.length), want = new Set(w.map((x) => x.l)), have = new Set(); pool.forEach((s) => { const l = s.userData.lamp; if (l && want.has(l)) have.add(l); else if (l) { s.intensity -= dt * 8; if (s.intensity <= 0.01) s.userData.lamp = null; } });
@@ -331,9 +328,25 @@ export default {
         if (listenT > 0) { listenT -= dt; if (listenT <= 0) folk.forEach((f) => { f.lookAt?.(null); if (f.route) f.walkTo(f.route.pts, { loop: true, speed: f.route.speed }); else if (!f.home.seat) f.play?.(f.home.anim); }); }
       },
       exit() { sounds.forEach((s) => s.stop?.(0.6)); heard?.(); offTape?.(); town.exit(); interiors?.exit?.(); },
-      dispose() { round.dispose(); folk.forEach((f) => f.dispose?.()); interiors?.dispose?.(); set.dispose(); finds.dispose(); probes.forEach((p) => p.dispose()); own.forEach((m) => m.dispose()); merged.forEach((o) => o.geometry.dispose()); Object.values(cards).forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); [signs, mc, mn, mo, goods].forEach((x) => x.dispose()); sun.shadow.map?.dispose(); windows.dispose(); },
+      dispose() { round.dispose(); live.forEach((c) => c.dispose()); folk.forEach((f) => f.dispose?.()); interiors?.dispose?.(); set.dispose(); finds.dispose(); probes.forEach((p) => p.dispose()); own.forEach((m) => m.dispose()); merged.forEach((o) => o.geometry.dispose()); Object.values(cards).forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); [signs, mc, mn, mo, goods].forEach((x) => x.dispose()); sun.shadow.map?.dispose(); windows.dispose(); },
     };
     for (const k in inst.views) if (!interiors?.views?.[k]) inst.views[k].setup = settle;   // judged pictures show exactly what the player's frame draws
     moveTram(0); progress(1); return inst;
   },
 };
+
+// LOOK: the tram rails are part of the brushed metal of the street: long flat pieces 7 cm wide between y = -.085 (street) and .015 (hall, square). Cut them out, give them the grey of a rail that is run over, and lay a dark joint, 2 cm wider on each side, under every piece
+function rails(scene, own) {
+  const out = [], found = [], P = [], I = [], J = .014, v = (A, i, m) => new THREE.Vector3().fromBufferAttribute(A, i).applyMatrix4(m); let steel = null;
+  scene.updateMatrixWorld(true); scene.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && /^metal_brushed/.test(o.material.name) && o.geometry.index) found.push(o); });
+  for (const o of found) {
+    const A = o.geometry.attributes.position, ix = o.geometry.index, keep = [], rail = []; const is = (t) => { const q = t.map((k) => v(A, k, o.matrixWorld)); if (q.some((k) => k.y > .02 || k.y < -.09)) return false; const e = [q[0].distanceTo(q[1]), q[1].distanceTo(q[2]), q[2].distanceTo(q[0])].sort((x, y) => x - y); return e[0] > .06 && e[0] < .08 && e[2] > .8 && q[1].sub(q[0]).cross(q[2].sub(q[0])).normalize().y > .95; };
+    for (let i = 0; i < ix.count; i += 3) { const t = [ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)]; (is(t) ? rail : keep).push(...t); } if (!rail.length) continue;
+    if (!steel) { steel = cloneMaterial(o.material); steel.color.multiplyScalar(.5); const l = steel.userData.lom; steel.userData = { ...steel.userData, lom: { ...l, uCon: { value: 1 }, uRough: { value: l.uRough.value * 1.35 } } }; steel.polygonOffset = true; steel.polygonOffsetFactor = -2; steel.polygonOffsetUnits = -4; own.push(steel); }
+    const g = o.geometry.clone(), m = new THREE.Mesh(g, steel); g.setIndex(rail); m.name = 'rails'; m.receiveShadow = o.receiveShadow; m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); m.userData.noCollide = true; out.push(m); o.geometry.setIndex(keep);
+    for (let i = 0; i + 5 < rail.length; i += 6) { const [a, b, c, d] = [rail[i], rail[i + 1], rail[i + 2], rail[i + 5]].map((k) => v(A, k, o.matrixWorld)); if (a.distanceTo(b) > .1 || c.distanceTo(d) > .1 || a.distanceTo(b) < .01 || c.distanceTo(d) < .01) continue; // a-b and d-c run across the rail
+      const u = b.clone().sub(a).setLength(J), w = c.clone().sub(d).setLength(J), n = P.length / 3; for (const q of [a.sub(u), b.add(u), c.add(w), d.sub(w)]) P.push(q.x, q.y - .002, q.z); I.push(n, n + 1, n + 2, n, n + 2, n + 3); }
+  }
+  if (P.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const dark = new THREE.MeshStandardMaterial({ color: 0x2a251f, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), q = new THREE.Mesh(g, dark); own.push(dark); q.name = 'rail_groove'; q.receiveShadow = true; q.userData.noCollide = true; out.push(q); }
+  return out;
+}

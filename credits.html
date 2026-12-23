@@ -53,6 +53,8 @@ Changes made here: rescaled, retopologised one subdivision step (main cast), amb
 
 The pressure suit (suit.glb) is our own model (tools/people/suit.py); only the gloved hands start from the Gardener_Male_01 mesh; its cloth, dust and visor textures are computed. The far versions (lod.bin) are simplified from the same meshes. Emblems are original.
 The npm package rocketbox-threejs was read for reference; none of its code or files are used.
+
+Hair (`hair_*.bin`): our own work, no outside source. Guide curves are grown over the avatars' heads by tools/people/groom.mjs with the styles in tools/people/styles.js; the colour of each hair is read from the avatar's own painted hair. Skin seams at necks, necklines and arms were evened out in the packed avatars by tools/people/skin.py.
 </pre><pre># Ship set: third-party files
 Only used to draw labels and handwritten notes into `assets/sets/ship_art.webp`; the font files themselves are not shipped.
 - Homemade Apple (Font Diner), Apache License 2.0: https://github.com/google/fonts/tree/main/apache/homemadeapple

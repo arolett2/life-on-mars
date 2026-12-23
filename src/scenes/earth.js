@@ -1,13 +1,19 @@
 // PORT MERIDIAN, dawn. Hall -> suit room -> covered walkway -> apron -> tower lift -> access arm -> Perihelion.
 // Geometry: tools/bl/earth_hall.py, earth_ext.py, earth_pad.py. Blender (x, y, z) is (x, z, -y) here; b() converts.
 import * as THREE from 'three';
-import { loadSet } from '../core/set.js';
+import { loadSet, loadLightmap } from '../core/set.js';
+import { contactMap, useContact } from '../lib/contact.js';   // LOOK
+import { outdoorBed, hallPlants } from './earth/garden.js';   // LOOK
 import { applyProbe } from '../core/shading.js';
+import { calm } from './calm.js';   // LOOK
 import { makeArt } from './earth/art.js';
 import { createBirds, createMist } from './earth/fx.js';
 import { mergeTints, shadowProxies } from './earth/merge.js';
 import { groundMaterial, apronMaterial, createPlants, createScrub, createSurf, floodPools, layGround } from './earth/ground.js';
-import { castUnder } from './earth/surfaces.js';
+import { createYard, halve, meshFence, cutOut } from './earth/yard.js';
+import { guardDesk, lampGlass } from './room_props.js';   // LOOK
+import { suitRoom, SUIT_CUT } from './earth/props.js';
+import { castUnder, softHorizon, steady } from './earth/surfaces.js';
 import { createGhosts } from './earth/reflect.js';
 import { loadWhite, makeRoom, createWhiteRoom, LOCK } from './earth/whiteroom.js';
 import { createSuitUp } from './earth/suitup.js';
@@ -37,12 +43,13 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   const [white, workSet, hall, ext, pad, rocket] = await Promise.all([loadWhite(ctx), loadWork(ctx), step(loadSet(ctx.assetURL('sets/earth_hall.glb'), ctx)), step(loadSet(ctx.assetURL('sets/earth_ext.glb'), ctx)), step(loadSet(ctx.assetURL('sets/earth_pad.glb'), ctx)), step(loadSet(ctx.assetURL('sets/earth_rocket.glb'), ctx)), S ? step(S.preloadSpace(['sky', 'stars', 'fx'])) : 0]);
   const M = { ...ext.markers, ...pad.markers, ...rocket.markers, ...hall.markers }, sets = [hall, ext, pad, rocket]; makeRoom(pad, rocket); openBunker(ext.root);
   const exterior = new THREE.Group(), interior = new THREE.Group(); exterior.add(ext.root, pad.root, rocket.root); interior.add(hall.root); scene.add(exterior, interior); [hall, ext, pad].forEach((s) => castUnder(s.root));
+  calm(hall.root, { floors: [0], foot: 0.2 }); [ext, pad, rocket].forEach((s) => calm(s.root));   // LOOK: quiet surfaces, see calm.js
 
   // ---------------------------------------------------------------- sky, sun, sea
-  const sky = S.createEarthSky({ sunDir: SUN, clouds: 0.30, cirrus: 0.34, haze: 1.7, sea: true, quality: ctx.quality === 'low' ? 0.5 : 0.8 }); scene.add(sky.object3D); live.push(sky); await sky.ready;
+  const sky = S.createEarthSky({ sunDir: SUN, clouds: 0.30, cirrus: 0.34, haze: 1.7, sea: true, quality: ctx.quality === 'low' ? 0.5 : 0.8 }); scene.add(sky.object3D); live.push(sky); await sky.ready; softHorizon(sky.object3D);   // LOOK
   const sun = new THREE.DirectionalLight(); sun.castShadow = true; const map = engine.q.shadow; sun.shadow.mapSize.set(map, map); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2; scene.add(sun, sun.target);
   const warm = () => { sun.color.copy(sky.sunColor).lerp(new THREE.Color(1, 0.80, 0.62), 0.16); sun.intensity = sky.sunIntensity; }; warm(); // the eye forgives a low sun more than a sensor does
-  const sea = S.createSea({ sky, size: 9000, waveHeight: 0.55 }); if (sea.object3D.children.length || sea.object3D.isMesh) live.push(sea); else { // until the library sea exists
+  const sea = S.createSea({ sky, size: 9000, waveHeight: 0.55, wind: 1 }); if (sea.object3D.children.length || sea.object3D.isMesh) live.push(sea); else { // until the library sea exists
     const m = new THREE.MeshStandardMaterial({ color: 0x0b1c24, roughness: 0.22, metalness: 0 }); sea.object3D.add(new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), m)); }
   sea.object3D.position.y = -2.6; exterior.add(sea.object3D);
   const area = { cx: 0, cz: 0, half: 0 };
@@ -79,7 +86,7 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   const cap = async (o) => { const d = sky.uniforms.uDisc.value; sky.uniforms.uDisc.value = 0; const p = await engine.captureProbe(scene, { size: 128, ...o }); sky.uniforms.uDisc.value = d; return p; };
   let probes = null; const reprobe = async () => { // first pass gives the exterior an environment, second pass sees it
     scene.environment = sky.envMap(engine); scene.environmentIntensity = 1; engine.look = { ...engine.look, fog: look.fog }; interior.visible = true; };
-  const look = { exposure: 1, auto: [-1.0, 1.05], tint: [0.93, 1, 1.12], bloom: 0.07, ao: 1, aoRadius: 0.7, contrast: 1.1, saturation: 1.0, vignette: 0.22, grain: 0.014, near: 0.12, far: 6000, fov: 68, fog: { ...sky.fog(1.1) }, shafts: { strength: .5, density: 0.002, height: 26, base: 0, g: 0.72, maxDist: 70 } };
+  const look = { exposure: 1, auto: [-1.0, 1.05], tint: [0.96, 1, 1.06], bloom: 0.05, ao: 0.7, aoRadius: 0.35, contrast: 1.04, saturation: 0.92, sharp: 0.2, vignette: 0.2, grain: 0.014, near: 0.12, far: 6000, fov: 68, fog: { ...sky.fog(1.1) }, shafts: { strength: .5, density: 0.002, height: 26, base: 0, g: 0.72, maxDist: 70 } };
   await reprobe(); sun.target.position.set(0, 0, 0); frameSun(new THREE.Vector3(...b(-3, 5, 0)));
   const pools = [], small = { hall: [], suit: [] };
   const pApron = await cap({ pos: b(14, 110, 5), near: 0.5 }), pTop = await cap({ pos: b(-13, 184, 80), near: 0.3, hide: [rocketFx] });
@@ -90,10 +97,16 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   hall.root.traverse((o) => { if (o.isMesh) o.userData.suit = isSuit(o); });
   const pSuit = await cap({ pos: b(25, 12.8, 1.7), min: [18.6, 0, -16], max: [30.6, 3.1, -9] });
   // narrow boards and upholstery get only a few lightmap texels each: the room probe plus AO reads cleaner there
-  hall.root.traverse((o) => { if (o.isMesh && o.visible && o.material.lightMap && /^(wood_oak|leather|plastic|brass|metal_painted@(2B2926|8FA39A|75877F|D8D8D0))/.test(o.material.name)) { o.material = mats.getMat(o.material.name); o.userData.soft = 1; } });
+  hall.root.traverse((o) => { if (o.isMesh && o.visible && o.material.lightMap && /^(wood_oak|leather|plastic|brass|metal_painted@(2B2926|8FA39A|75877F|D8D8D0))/.test(o.material.name)) { o.material = mats.getMat(o.material.name); o.userData.soft = 1; } }); calm(hall.root, { floors: [0], foot: 0.2 });   // LOOK
+  cutOut(hall.root, SUIT_CUT); const green = hallPlants(hall.root); interior.add(green); const suitThings = suitRoom(null); interior.add(suitThings);   // LOOK: helmets, bench frames, console
+  lampGlass(hall.root, /^emissive@FFE2C0~e=10/, { gain: .13, at: .5, reach: .9, low: .6, rim: .28 }); lampGlass(hall.root, /^emissive@FFDDB6/, { gain: .8, at: .3, reach: .4, low: .34, rim: .7 }); const desk = guardDesk(hall.root, null); interior.add(desk);   // LOOK: lamps with a body, desk
+  const shadeIn = contactMap(engine, scene, { roots: [hall.root, suitThings, desk], y: 0, min: [-18, -22.4], max: [31, 0], res: 0.014 }); useContact(hall.root, shadeIn, { own: true });   // LOOK: fine shade under chairs and feet, see contact.js
   hall.root.traverse((o) => { if (o.isMesh) applyProbeOne(o, o.userData.suit ? pSuit : pHall); }); art.probe({ hall: pHall, suit: pSuit, ext: pApron });
+  applyProbeOne(suitThings, pSuit); small.suit.push(suitThings); green.material.envMap = pHall.texture; small.hall.push(green); desk.material.envMap = pHall.texture; small.hall.push(desk);
   function applyProbeOne(o, p) { const kids = o.children; o.children = []; applyProbe(o, p, o.userData.soft ? 0.72 : 1); o.children = kids; }
 
+  const yard = ext.root ? createYard(ext.root, pApron.texture) : null; if (yard) exterior.add(yard); if (ext.root) halve(ext.root, /^plastic@(4F7E40|7a6238|6B8C44|43703E|858F48)/, (v) => Math.hypot(v.x - 40, v.z + 110) > 165); if (ext.root) exterior.add(outdoorBed(ext.root, mats, pApron), meshFence(74, -8, 258, 2.45, pApron.texture));   // LOOK: cars and containers
+  exterior.updateMatrixWorld(true); const shadeOut = contactMap(engine, scene, { roots: [ext.root, yard].filter(Boolean), y: 0, min: [4, -140], max: [74, -48], res: 0.025, top: 1.5, cut: 0.12, strength: 1.6 }); useContact(ext.root, shadeOut, { own: true, only: (m) => /^concrete_apron/.test(m.name) }); live.push(shadeIn, shadeOut);   // LOOK
   room = createWhiteRoom(ctx, white, { pApron }); exterior.add(room.root); await room.probe(cap);
   landMat.envMap = scene.environment; const scrub = await createScrub(ctx.assetURL('sets/earth_scrub.bin'), pApron.texture, ctx.quality === 'low'); if (scrub) exterior.add(scrub.object3D); if (land) land.material = landMat; const plants = land && createPlants(land, pApron, ctx.quality === 'low'); if (plants) { exterior.add(plants.object3D); live.push(plants); }
 
@@ -121,7 +134,7 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   progress(0.85, 'People'); const rack = new THREE.Group(), shelf = new THREE.Group(), suit = await createSuitUp(ctx, { scene, probe: pSuit, rack, helmetOnShelf: shelf }), hung = hangSuits(ctx, suit.own, { scene, probe: pSuit }); rack.add(hung.own); shelf.add(hung.ownHelmet); interior.add(hung.root, rack, shelf); suit.own.show(false); const mirror = createMirror(ctx, { scene, suit, probe: pSuit, applyProbe });
   const seatAt = (x, y, yaw) => ({ pos: b(x, y, 0), yaw, seat: 0.46, anim: 'sit' });
   await Promise.all([
-    spawn('teo', { pos: b(12.62, 13.12, 0), yaw: Math.PI / 2, anim: 'idle' }),
+    spawn('teo', { pos: b(12.33, 13.12, 0), yaw: Math.PI / 2, anim: 'idle' }),
     spawn('crew_01', { pos: b(-1.2, 19.9, 0), yaw: 0.35, anim: 'talk' }), spawn('crew_02', { pos: b(-0.1, 20.5, 0), yaw: 1.6, anim: 'listen' }),
     spawn('citizen_01', seatAt(-5.4, 14.68, 0)), spawn('citizen_02', seatAt(-12.3, 11.28, 0)), spawn('citizen_04', seatAt(5.6, 8.38, 0)), spawn('citizen_06', { pos: b(7.4, 20.3, 0), yaw: 0.1, anim: 'idle' }), spawn('citizen_03', { pos: b(-0.4, 2.62, 0), yaw: Math.PI, anim: 'drink' }),
     spawn('crew_03', { pos: b(26.0, 74, 0), yaw: 2.6, anim: 'clipboard', probe: pApron }), spawn('crew_04', { pos: b(-15.9, 181, 0.02), yaw: -2.6, anim: 'idle', probe: pApron }),
@@ -155,11 +168,12 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   // ---------------------------------------------------------------- join meshes by material, one shadow caster per zone
   room.join(); const small2 = new Set([...small.hall, ...small.suit]), zoneH = (o) => (o.userData.suit ? 'suit' : 'hall') + (small2.has(o) ? '-small' : ''), isGlow = (o) => /^emissive/.test(o.material.name);
   const notLift = (o) => { for (let u = o; u; u = u.parent) if (/^DYN_/.test(u.userData.name || u.name || '')) return false; return true; };
-  const jHall = mergeTints(hall.root, { filter: notLift, zone: zoneH }), jExt = mergeTints(ext.root, { filter: notLift, zone: (o) => (/^emissive@FFF0D2~e=60/.test(o.material.name) ? 'flood' : isGlow(o) ? 'glow' : '') }), jPad = mergeTints(pad.root, { filter: notLift, zone: (o) => (isGlow(o) ? 'glow' : '') }), jRocket = mergeTints(rocket.root);
+  const jHall = mergeTints(hall.root, { filter: (o) => notLift(o) && !o.geometry.attributes.aShade /* LOOK: lamps with a body */, zone: zoneH }), jExt = mergeTints(ext.root, { filter: notLift, zone: (o) => (/^emissive@FFF0D2~e=60/.test(o.material.name) ? 'flood' : isGlow(o) ? 'glow' : '') }), jPad = mergeTints(pad.root, { filter: notLift, zone: (o) => (isGlow(o) ? 'glow' : '') }), jRocket = mergeTints(rocket.root);
   mergeTints(cageGrp, { filter: (o) => o !== floor && !cageCol.includes(o) && !gateCol.includes(o) && o !== panel && !/^DYN_gate/.test(o.parent.userData.name || o.parent.name || '') }); mergeTints(kase);
   for (const q of ['hall', 'suit']) small[q] = small[q].filter((o) => o.visible).concat(jHall.filter((o) => o.userData.zone === q + '-small'));
   const meshesOf = (r, f = () => true) => { const l = []; r.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && (o.visible || o.castShadow) && notLift(o) && f(o) && !/^COL_/.test(o.userData.name || '')) l.push(o); }); return l.filter((o) => o.visible); };
   shadowProxies(scene, sun, { hall: { top: hall.root, meshes: meshesOf(hall.root, (o) => !o.userData.suit) }, suit: { top: hall.root, meshes: meshesOf(hall.root, (o) => o.userData.suit) }, ext: { top: ext.root, meshes: meshesOf(ext.root) }, pad: { top: pad.root, meshes: meshesOf(pad.root) }, rocket: { top: rocket.root, meshes: meshesOf(rocket.root) }, white: { top: room.root, meshes: meshesOf(room.root) }, work: { top: work.root, meshes: meshesOf(work.root) } }); void jExt; void jPad; void jRocket;
+  [ext, pad].forEach((q) => steady(q.root, /^(metal_painted|plastic_black|thermal_blanket|chrome|metal_dark|metal_brushed|metal_rust|aluminium|metal_plate)/));   // LOOK
   Object.entries(folk).forEach(([k, f]) => { f.casts = []; f.root.traverse((o) => { if (o.isMesh && o.castShadow) f.casts.push(o); }); void k; });
 
   // the window wall is solid from floor to roof, whatever the sill bench lets a jumper reach
@@ -210,7 +224,7 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
       inst.t = t; const c = engine.camera; live.forEach((l) => l.update?.(dt, t, c)); updateLift(dt); inst.back ? room.dusk(dt, t) : (room.update(dt, t), suit.update(dt), closeout.update(), work.update(dt, t, c)); mirror.update(dt); swing.update(dt); kase.visible = !inst.back && !!inst.have && !inst.have(); safe?.(dt); wade(dt); frameSun(player.mode === 'none' || c.position.distanceTo(player.pos) > 4 ? c.position : player.pos); reshade(dt); fixtures.group.visible = player.pos.x > 14 && player.pos.z > -30;
       const near = Math.hypot(player.pos.x - 27.5, player.pos.z + 16.1) < 2.6 && player.pos.y < 3; door.v += clamp((near ? 1 : 0) - door.v, -dt * 1.4, dt * 1.4); if (near && door.v < 0.05 && !door.rang) { door.rang = 1; quiet(() => audio.play('door_slide', { pos: doorCol.position.toArray() })); } if (!near && door.rang) { door.rang = 0; quiet(() => audio.play('door_slide', { pos: doorCol.position.toArray(), vol: 0.6, rate: 0.94 })); } doors.forEach((d) => { if (d.o) d.o.position.x = d.x0 + (d.k ? 1 : -1) * 0.86 * ease(door.v); }); doorCol.visible = door.v < 0.6;
       const f = (Math.sin(t * 2.1) > 0.2 ? 1 : 0.04) * 14; beacons.forEach(({ m, i }) => { m.material.emissiveIntensity = i === 4 ? 14 - f : f; });
-      const p = c.position, inside = p.z > -22.4 && p.z < 0.5 && p.x > -18.5 && p.x < 30.8 && p.y < 12; exteriorCull(p, inside); finds.update(p); engine.look.ao = p.y > 20 ? 0 : 1; if (!inst.back) { engine.look.auto = p.y > 20 ? HIGH_EV : look.auto; if (engine.look.fog) engine.look.fog = p.y > 20 ? AIR : look.fog; } ghosts.object3D.visible = inside && p.x < 18.3; // the AO pass draws bands on ground 100 m below
+      const p = c.position, inside = p.z > -22.4 && p.z < 0.5 && p.x > -18.5 && p.x < 30.8 && p.y < 12; exteriorCull(p, inside); finds.update(p); engine.look.ao = p.y > 20 ? 0 : look.ao; if (!inst.back) { engine.look.auto = p.y > 20 ? HIGH_EV : look.auto; if (engine.look.fog) engine.look.fog = p.y > 20 ? AIR : look.fog; } ghosts.object3D.visible = inside && p.x < 18.3; // the AO pass draws bands on ground 100 m below
       engine.look.shafts && (engine.look.shafts.density += ((inside ? 0.0014 : 0.0008) - engine.look.shafts.density) * Math.min(1, dt * 2));
     },
     exit() { quiet(() => inst.ventSound?.stop?.(1)); quiet(() => work.exit()); quiet(() => motor?.stop?.(0.2)); Object.values(folk).forEach((p) => quiet(() => p.dispose?.())); },
@@ -224,16 +238,22 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
     player.speedScale = THREE.MathUtils.clamp(1 - deep * 0.75, 0.25, 1); // dry: the last place where the feet stood on the bottom with the head out. Only such a place: a leap over deep water does not count
     if (deep > 1.05) { if (dry.lengthSq()) { p.x = dry.x; p.z = dry.z; p.y = Math.max(p.y, dry.y); player.vel.x = player.vel.z = 0; } } else if (player.grounded) dry.copy(p);
   }
+  // LOOK: small things far off (bolts, plates, lamps under about six pixels) are not drawn; `layers`, because `visible` belongs to the game
+  const specks = [], speckFrom = new THREE.Vector3(1e6, 0, 0); let speckAt = 0; const ball = new THREE.Sphere(); exterior.updateMatrixWorld(true);
+  exterior.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || !o.frustumCulled || !o.geometry || /^emissive/.test(o.material.name)) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); ball.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); if (ball.radius < 1.2) specks.push([o, o.geometry.boundingSphere, Math.max(ball.radius, .02) / .0052, o.layers.mask]); });
+  scene.updateMatrixWorld(true); scene.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || !o.geometry) return; const m = o.material; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const s = o.geometry.boundingSphere; if (m.isMeshBasicMaterial && m.colorWrite === false && !/shadow/.test(m.name + o.name) && !o.castShadow && s.radius < 3 && !specks.some((q) => q[0] === o)) specks.push([o, s, 40, o.layers.mask]); if (o.castShadow && ball.copy(s).applyMatrix4(o.matrixWorld).radius < .45 && interior.visible && !m.name && !o.children.length) { for (let u = o; u; u = u.parent) if (u === interior) { o.castShadow = false; break; } } });   // solid but unseen boxes far away; clock hands and the locks of a case throw no shadow anyone could find
+  function cullSpecks(p) { if (speckAt++ % 12 && speckFrom.distanceToSquared(p) < 1) return; speckFrom.copy(p); cageGrp.updateMatrixWorld(true); specks.forEach(([o, s, far, mask]) => { ball.copy(s).applyMatrix4(o.matrixWorld); o.layers.mask = ball.center.distanceTo(p) > far ? 0 : mask; }); }
   function exteriorCull(p, inside) {
+    cullSpecks(p);
     interior.visible = inside || p.z > -140 && p.y < 20 || p.y > 40; const nearHall = inside && p.x < 20.6 || !inside && p.z > -46 && p.x < 24, nearSuit = p.x > 14 && p.z > -30; small.hall.forEach((o) => { o.visible = nearHall; }); small.suit.forEach((o) => { o.visible = nearSuit; }); jHall.forEach((o) => { if (o.userData.zone === 'suit') o.visible = nearSuit || p.y < 20; }); art.cull({ hall: nearHall || p.z > -75 && p.y < 20, suit: nearSuit });
-    if (plants) plants.object3D.visible = p.y < 25; scrub?.thin(p.y < 20);
+    if (plants) { plants.object3D.visible = p.y < 25; plants.away(inside); } /* LOOK: the verge is 75 m from the glass */ scrub?.thin(p.y < 20);
     Object.values(folk).forEach((f) => { if (!f.root || inst.back && (f === folk.ita || f === folk.per)) return; const d = p.distanceTo(f.root.position); f.root.visible = d < 60; const near = d < 17; if (f.casts && f.near !== near) { f.near = near; f.casts.forEach((o) => { o.castShadow = near; }); } });
   }
   // homecoming, months later: the same window at the other end of the day. Its own bake, sky and reflections; the lamps carry the room, the pad is empty
   async function applyMood(back) {
     if (!back) return; SUN.copy(dir(-33, 1)); sky.set({ sunDir: DUSK, clouds: 0.26, cirrus: 0.3, haze: 1.5, stars: 1 }); sun.intensity = 0; area.half = 0; frameSun(new THREE.Vector3(...b(0, 11, 0))); sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true; engine.look.shafts = null;
     const key = Object.keys(M).find((k) => k.startsWith('lmset_earth_hall_dusk_'));
-    if (key) { const day = hall.lightmaps['earth_hall_lm.webp'], tex = await new THREE.TextureLoader().loadAsync(ctx.assetURL('sets/earth_hall_dusk_lm.webp')); Object.assign(tex, { flipY: false, colorSpace: THREE.SRGBColorSpace, channel: 1, anisotropy: 4 }); duskMaps.push(tex); hall.root.traverse((o) => { const m = o.isMesh && o.material; if (m && m.lightMap === day) { m.lightMap = tex; m.lightMapIntensity = +key.split('_').pop() / 1e4 * Math.PI; } }); }
+    if (key) { const day = hall.lightmaps['earth_hall_lm.webp'], tex = await loadLightmap(engine, ctx.assetURL('sets/earth_hall_dusk_lm.webp')); /* LOOK */ duskMaps.push(tex); hall.root.traverse((o) => { const m = o.isMesh && o.material; if (m && m.lightMap === day) { m.lightMap = tex; m.lightMapIntensity = +key.split('_').pop() / 1e4 * Math.PI; } }); }
     ext.root.traverse((o) => { const m = o.isMesh && o.material; if (m && m.lightMap && !m.userData.dusk) { m.userData.dusk = 1; m.lightMapIntensity *= 0.10; } });
     const L = { sunDir: DUSK, sunColor: sky.sunColor, sunI: sky.sunIntensity, ambient: sky.ambient }; mist.relight(L); vapour.relight(L); const env0 = scene.environment; scene.environment = sky.envMap(engine); landMat.envMap = scene.environment; void env0;
     inst.look = { ...inst.look, fog: sky.fog(1.0), auto: DUSK_EV, tint: [0.95, 1, 1.05], shafts: null }; engine.look = { ...engine.look, ...inst.look }; rocket.root.visible = rocketFx.visible = false; floods.forEach((l) => { l.intensity *= 0.45; l.target.position.set(...b(-20.5, 187, 46)); l.target.updateMatrixWorld(); });

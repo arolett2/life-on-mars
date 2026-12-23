@@ -21,9 +21,10 @@ def bed(n, slope, seed, lo, hi, ang=32, ratio=2.4):
 def marble(n=1024):
     dx, dy = fbm(n, 1.7, 1, 1, 90) * 20, fbm(n, 1.7, 2, 1, 90) * 20
     body = warp(bed(n, 1.35, 3, 2, 300), dx, dy); fine = bed(n, .8, 4, 24, 400); im = lerp(np.zeros((n, n, 3)) + C('43231f'), C('6a3d35'), S(-1.7, 1.9, body)); im = lerp(im, C('2c191a'), .8 * S(.3, 1.9, warp(bed(n, 1.5, 5, 3, 200), dx, dy))); im = lerp(im, C('7d5a4e'), .45 * S(.9, 2.3, warp(bed(n, 1.3, 6, 5, 200, 40, 4), dx, dy))); im *= (1 + .06 * fine)[..., None]
-    def vein(seed, w, lo, hi, gate, slope=1.5, ang=32, ratio=3.2):
+    def vein(seed, w, lo, hi, gate, slope=2.3, ang=32, ratio=4.6):
         f = warp(bed(n, slope, seed, lo, hi, ang, ratio), dx * 1.2, dy * 1.2); gy, gx = np.gradient(f); q = np.hypot(gx, gy); d = np.abs(f) / np.maximum(q, np.median(q) * .8); m = S(gate, gate + 1.2, fbm(n, 1.4, seed + 50, 2, 30)); ww = w * (.3 + 1.2 * S(-1, 1.6, fbm(n, 1.0, seed + 80, 6, 120))); return np.exp(-(d / ww) ** 2) * m
-    for sd, w, lo, hi, g, a, c, an in ((11, 5, 2, 18, -.6, .22, 'a88a7c', 32), (14, 1.1, 4, 60, -.8, .60, '1c1112', 20), (12, .9, 5, 60, -.6, .55, 'a48c80', 36), (13, .75, 9, 90, -.7, .42, '94776c', 58), (15, .8, 7, 80, -.4, .55, 'b9a698', -24), (11, 1.4, 2, 18, -.3, .72, 'c3b2a4', 32)): im = lerp(im, C(c), a * vein(sd, w, lo, hi, g, ang=an))
+    # few veins, broad and soft, running one way; many thin contour lines read as scribbles
+    for sd, w, lo, hi, g, a, c, an in ((11, 9, 1, 9, -.4, .20, '96776a', 32), (14, 2.2, 1, 12, -.2, .40, '22130f', 26), (12, 1.8, 2, 11, .3, .34, 'a48c80', 34), (17, 2.6, 1, 7, .1, .46, 'b9a698', 30)): im = lerp(im, C(c), a * vein(sd, w, lo, hi, g, ang=an))
     return im
 def terrazzo(n=1024, tile=1.2, seed=5):
     """white, grey and a few red-brown chips of 2 to 11 mm in pale cement, ground flat"""

@@ -15,7 +15,7 @@ should be instanced at runtime: model once as DYN_/NC_ and place InstancedMesh i
 import bpy, bmesh, json, math, os, sys, time
 import numpy as np
 from mathutils import Vector, Matrix, Euler
-ROOT = '/root/w/game'; SETS = ROOT + '/assets/sets'; os.makedirs(SETS, exist_ok=True)
+ROOT = os.environ.get('LOM_ROOT') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')); SETS = ROOT + '/assets/sets'; os.makedirs(SETS, exist_ok=True)
 SLOTS = json.load(open(ROOT + '/assets/tex/slots.json'))
 ZONES = []   # (name, [object names], file, range)
 

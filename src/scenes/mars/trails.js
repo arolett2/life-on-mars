@@ -12,7 +12,7 @@ import { LOOP, nearest } from './trails_ground.js';
 
 const clamp = THREE.MathUtils.clamp, L = LOOP.length, ease = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); }, seeded = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 export const clock = (s) => `${Math.floor(s / 60)}:${(Math.floor(s) % 60).toString().padStart(2, '0')}`;
-const LOST = 34; // metres off the line: that is driving somewhere else
+const LOST = 55; // whoever comes out of a bend far outside is still on the round; metres off the line: that is driving somewhere else
 
 // [x, z] where a pair stands: 0 is the first one. The others mark where a line begins that is worth taking.
 const PAIRS = [[-66, 227], [-240, 192.5], [-303, 344], [-236, 352], [-172, 369], [-100, 398], [262, 427], [351, 390], [303, 58], [230, -108], [95, 0]];
@@ -84,12 +84,14 @@ export async function createTrails(ctx, { scene, T, tracks, rocks, rover, padH }
 
   // ---- the round
   const R = { on: false, t: 0, i: 0, off: 0, hit: 0, show: 0, last: 0, best: flag('round.best') || 0, px: NaN, pz: 0 }, g0 = LOOP[0], g1 = LOOP[3], gd = Math.hypot(g1[0] - g0[0], g1[1] - g0[1]), D = [(g1[0] - g0[0]) / gd, (g1[1] - g0[1]) / gd];
-  const through = (ax, az, bx, bz) => { const a = (ax - g0[0]) * D[0] + (az - g0[1]) * D[1], b = (bx - g0[0]) * D[0] + (bz - g0[1]) * D[1]; if (!(a < 0 && b >= 0) || b - a > 6) return -1; const k = -a / (b - a), side = Math.abs((ax + (bx - ax) * k - g0[0]) * -D[1] + (az + (bz - az) * k - g0[1]) * D[0]); return side < 4.4 ? k : -1; }; // westwards, between the stakes
+  const through = (ax, az, bx, bz, w = 4.4) => { const a = (ax - g0[0]) * D[0] + (az - g0[1]) * D[1], b = (bx - g0[0]) * D[0] + (bz - g0[1]) * D[1]; if (!(a < 0 && b >= 0) || b - a > 6) return -1; const k = -a / (b - a), side = Math.abs((ax + (bx - ax) * k - g0[0]) * -D[1] + (az + (bz - az) * k - g0[1]) * D[0]); return side < w ? k : -1; }; // westwards, between the stakes
   function finish(part) { const t = R.t + part; R.last = t; R.show = 14; const best = flag('round.best'); set('round.last', Math.round(t * 10) / 10); set('round.runs', (flag('round.runs') || 0) + 1); set('round.stakes', R.hit); set('round.known'); R.new = !best || t < best; if (R.new) { set('round.beat', best || null); set('round.best', Math.round(t * 10) / 10); R.best = t; } else set('round.beat', null); play('relay', null, 0.5); }
   function roundStep(dt) {
-    const x = rover.pos.x, z = rover.pos.z, k = through(R.px, R.pz, x, z), jump = Math.hypot(x - R.px, z - R.pz) > 12; R.px = x; R.pz = z; if (R.show > 0) R.show -= dt; if (jump) return;
-    if (R.on) { R.t += dt; const [i, d] = nearest(x, z, R.i - 30, 110), step = ((i - R.i) % L + L) % L; if (d < 14 && step < 80) R.i = i; R.off = d > LOST ? R.off + dt : 0; if (R.off > 2.5) { R.on = false; R.show = 0; return; } }
-    if (k >= 0 && rover.driving) { if (R.on && R.t > 40 && R.i > L - 40 || R.on && R.t > 40 && R.i < 20) finish(-dt * (1 - k)); R.on = true; R.t = dt * (1 - k); R.i = 0; R.off = 0; R.hit = 0; play('count_beep', null, 0.12); }
+    const x = rover.pos.x, z = rover.pos.z, PX = R.px, PZ = R.pz, k = through(PX, PZ, x, z), jump = Math.hypot(x - R.px, z - R.pz) > 12; R.px = x; R.pz = z; if (R.show > 0) R.show -= dt; if (jump) return;
+    if (R.on) { R.t += dt; const [i, d] = nearest(x, z, R.i - 30, 160), step = ((i - R.i) % L + L) % L; if (d < LOST && step < 130) R.i = i; R.off = d > LOST ? R.off + dt : 0; if (R.off > 4) { R.on = false; R.show = 0; return; } }
+    const round = R.on && R.t > 40 && (R.i > L - 40 || R.i < 20), wide = round && k < 0 ? through(PX, PZ, x, z, 24) : -1;
+    if (wide >= 0) { finish(-dt * (1 - wide)); R.on = false; return; } // home, but past the stakes: the round counts all the same, the next one does not begin
+    if (k >= 0 && rover.driving) { if (round) finish(-dt * (1 - k)); R.on = true; R.t = dt * (1 - k); R.i = 0; R.off = 0; R.hit = 0; play('count_beep', null, 0.12); }
   }
   // one line on the rover's own screen, across the map: the dash lip hides what is higher, the wheel what is lower
   rover.dash = (g) => { if (!R.on && R.show <= 0) return; g.fillStyle = 'rgba(10,15,16,.86)'; g.fillRect(250, 64, 250, 34); g.textAlign = 'left'; g.font = '600 24px "Oswald","Arial Narrow",Arial'; const done = R.show > 0; g.fillStyle = done ? '#ffb45a' : '#9fd8c4'; g.fillText(clock(done ? R.last : R.t), 262, 90); g.font = '500 17px Arial'; g.fillStyle = '#7fa79a'; g.textAlign = 'right'; const b = flag('round.best'); g.fillText(done && R.new ? 'YOUR BEST' : b ? 'BEST ' + clock(b) : 'ROUND', 420, 87); g.textAlign = 'left'; };

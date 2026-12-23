@@ -1,5 +1,5 @@
 // Plays the way a person does: the real page (no ?test), real key presses, mouse clicks and pointer lock. LOM_DIST=<build> tests a published build.
-// node tools/realkeys.mjs <check>   menu | pausefade | continue | again | map | chapters | sheet
+// node tools/realkeys.mjs <check>   menu | rover | pausefade | continue | again | map | chapters | sheet
 import { serve, launch, watch, sleep } from './browser.mjs';
 const S = await serve(), { b, p } = await launch({ w: 960, h: 540 }), errors = watch(p), out = [], ok = (name, v, note = '') => { out.push(!!v); console.log(v ? 'pass' : 'FAIL', name, note); };
 const load = async () => { await p.goto(S.url + '/index.html?quality=low&fixed', { waitUntil: 'domcontentloaded' }); await p.waitForSelector('#menu.on', { timeout: 60000 }); };
@@ -14,6 +14,14 @@ const checks = {
     await p.evaluate(() => document.exitPointerLock()); s = await until((x) => x.menu, 5); ok('losing the mouse opens the menu', s.menu); ok('pause menu says Resume', s.buttons.join() === 'Resume', s.buttons.join());
     await p.keyboard.press('KeyE'); await p.click('#resume'); s = await until((x) => !x.menu, 5); ok('Resume goes back to the game', !s.menu && s.playing);
     await sleep(400); await p.evaluate(() => document.exitPointerLock()); await sleep(300); s = await st(); if (!s.menu) { await p.keyboard.press('Escape'); await sleep(200); } s = await st(); ok('Escape pauses again', s.menu);
+  },
+  async rover() { // in and out of the rover with real keys, and Continue afterwards
+    await load(); await set({ save: { id: 'mars', o: { spawn: 'landing' } } }); await load(); await p.click('#cont'); let s = await until((x) => x.id && !x.loading && x.playing); await sleep(2500);
+    const R = () => p.evaluate(() => { const r = window.__inst.rover; return { in: r.driving, v: r.v, air: r.D.air, x: r.pos.x, y: r.y, z: r.pos.z }; }), sit = (x, z, y) => p.evaluate(([x, z, y]) => { const r = window.__inst.rover; r.place(x, z, y); if (!r.driving) r.enter(); }, [x, z, y]), K = p.keyboard, no = [], P = [[10, 240, 0.2], [20, 60, 1], [-60, 100, 2], [108, 399, -1.5], [-205, 322, 0.5], [150, -40, 3], [-150, 100, -1], [60, 170, -0.8], [0, -100, 0], [-100, 300, 1.2]];
+    for (const [i, q] of P.entries()) { await sit(...q); await sleep(600); await K.down('KeyW'); await sleep(1500); await K.up('KeyW'); await K.down('Space'); for (let k = 0; k < 40 && Math.abs((await R()).v) > 0.2; k++) await sleep(150); await K.up('Space'); await p.mouse.move(480 + (i % 3 - 1) * 200, 270 + (i % 2) * 80, { steps: 3 }); await sleep(200); await K.press('KeyE', { delay: 60 }); await sleep(700); if ((await R()).in) no.push(q.join(' ')); }
+    ok('E lets one out of the standing rover, and one stays out', !no.length, `${P.length - no.length} of ${P.length} ${no.join(' | ')}`);
+    await sit(60, 170, -0.8); await sleep(600); await K.down('KeyW'); await sleep(3000); const a = await R(); await K.press('KeyE', { delay: 60 }); await sleep(250); const b = await R(); await K.up('KeyW'); ok('E at speed does not stop her dead', b.in && b.v > a.v * 0.5, `${(a.v * 3.6).toFixed(0)} then ${(b.v * 3.6).toFixed(0)} km/h`); for (let k = 0; k < 60 && (await R()).in; k++) await sleep(200); const c = await R(); ok('she stops, then one stands beside her', !c.in, `rolled ${Math.hypot(c.x - a.x, c.z - a.z).toFixed(0)} m`);
+    await sleep(800); s = await st(); ok('that is saved', /stay/.test(s.save), s.save); await load(); await p.click('#cont'); s = await until((x) => x.id && !x.loading && x.playing); await sleep(1200); const d = await R(), me = await p.evaluate(() => { const c = window.__inst.scene.getObjectByProperty('isCamera', true); return c ? [c.position.x, c.position.z] : null; }); ok('Continue finds her there', Math.hypot(d.x - c.x, d.z - c.z) < 2, `${d.x.toFixed(0)} ${d.z.toFixed(0)}`); if (me) ok('and the player beside her', Math.hypot(me[0] - d.x, me[1] - d.z) < 6, me.map((x) => x.toFixed(0)).join(' '));
   },
   async pausefade() { // Escape while one place fades into the next
     await load(); await set({ save: { id: 'mars', o: { spawn: 'gate' } } }); await load(); await p.click('#cont'); let s = await until((x) => x.id && !x.loading && x.playing); ok('starts on Mars', !!s.id && !s.timeout); await sleep(1500);

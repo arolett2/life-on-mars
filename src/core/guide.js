@@ -92,7 +92,9 @@ export class Guide {
   lead(id) { const k = 'led.' + this.id, s = this.ctx.story; quiet(() => s.set(k, s.flags[k] === id ? null : id)); this.update(0, true); }
   mark(goal) {
     const a = this.at, way = this.route(goal), n = way.find((p) => !p.pass), via = way.find((p) => p.name && Math.hypot(p.x - a.x, p.z - a.z) > 0.8), len = way.reduce((s, p, i) => s + (i ? Math.hypot(p.x - way[i - 1].x, p.z - way[i - 1].z) : Math.hypot(p.x - a.x, p.z - a.z)), 0);
-    const how = this.place.open ? this.how[goal.id] : null; return { id: goal.id, label: goal.label, by: how === 'road' ? 'by the road' : how === 'ramp' ? 'by the ramp' : null, x: n.x, z: n.z, y: n.y, lift: n.lift || 0, via: via && via.name !== goal.label ? via.name : null, left: len, way, goal };
+    const o = this.place.open; let how = o ? this.how[goal.id] : null;
+    if (how === 'way' && way.some((p) => p.id === o.down)) { const w = Math.atan2(n.x - a.x, n.z - a.z) - Math.atan2(goal.pos[0] - a.x, goal.pos[1] - a.z); if (Math.cos(w) < 0.94) how = 'ramp'; } // on the edge of the pit the mark points along the edge: say why
+    return { id: goal.id, label: goal.label, by: how === 'road' ? 'by the road' : how === 'ramp' ? 'by the ramp' : null, x: n.x, z: n.z, y: n.y, lift: n.lift || 0, via: via && via.name !== goal.label ? via.name : null, left: len, way, goal };
   }
 
   update(dt, force = false) {

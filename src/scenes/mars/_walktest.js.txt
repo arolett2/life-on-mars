@@ -6,10 +6,10 @@ g.release('KeyW'); await g.steps(0.3,1/20); log.push(['at rover',t.toFixed(1),P.
 g.use(); await g.steps(0.5,1/20); log.push(['driving',R.driving]);
 const road=I.terrain.meta.road; let k=2; t=0; let maxv=0,maxRoll=0; g.hold('KeyW');
 while(t<150 && k<road.length-3){ const w=road[k]; const dx=w[0]-R.pos.x,dz=w[1]-R.pos.z; if(Math.hypot(dx,dz)<9){k++;continue;} let e=Math.atan2(-dx,-dz)-R.yaw; e=Math.atan2(Math.sin(e),Math.cos(e)); g.release('KeyA','KeyD'); if(e>0.04)g.input.keys.add('KeyA'); else if(e<-0.04) g.input.keys.add('KeyD'); if(R.pos.z<-285) g.input.keys.delete('KeyW'); await g.steps(0.1,1/20); t+=0.1; maxv=Math.max(maxv,R.v); maxRoll=Math.max(maxRoll,Math.abs(R.roll),Math.abs(R.pitch)); if(R.pos.z<-318)break; if (R.pos.z<-285&&R.v<2) g.input.keys.add('KeyW'); }
-g.release('KeyW','KeyA','KeyD'); g.hold('Space'); await g.steps(2,1/20); g.release('Space');
+g.release('KeyW','KeyA','KeyD'); g.hold('Space'); for(let k=0;k<30&&Math.abs(R.v)>0.3;k++) await g.steps(0.2,1/20); g.release('Space');
 log.push(['drove',t.toFixed(1)+'s','pos',R.pos.toArray().map(v=>+v.toFixed(2)),'maxv',maxv.toFixed(1),'maxtilt',maxRoll.toFixed(2),'odo',R.odo.toFixed(0)]);
-g.tap('KeyE'); await g.steps(0.3,1/20); log.push(['out',!R.driving,P.pos.toArray().map(v=>+v.toFixed(2))]);
-g.hold('KeyW'); t=0; while(t<30 && near(P.pos,[62.7,-343.6])>0.9){ g.look(Math.atan2(-(62.72-P.pos.x),-(-345.4-P.pos.z)),-0.1); await g.steps(0.2,1/20); t+=0.2; if(g.prompt()==='Open the airlock')break; }
+g.tap('KeyE'); for(let k=0;k<40&&(k<1||R.driving);k++) await g.steps(0.3,1/20); log.push(['out',!R.driving,P.pos.toArray().map(v=>+v.toFixed(2))]);
+g.hold('KeyW'); t=0; let side=-1,tries=0; while(t<30 && near(P.pos,[62.7,-343.6])>0.9){ g.look(Math.atan2(-(62.72-P.pos.x),-(-345.4-P.pos.z)),-0.1); const x0=P.pos.x,z0=P.pos.z; await g.steps(0.2,1/20); t+=0.2; if(g.prompt()==='Open the airlock')break; if(Math.hypot(P.pos.x-x0,P.pos.z-z0)<0.15){ const y=Math.atan2(-(62.72-P.pos.x),-(-345.4-P.pos.z)); g.look(y+side*1.7,-0.1); await g.steps(1.6,1/20); t+=1.6; if(++tries%4===0) side=-side; } }
 g.release('KeyW'); await g.steps(0.3,1/20); log.push(['door',t.toFixed(1),P.pos.toArray().map(v=>+v.toFixed(2)),g.prompt()]);
 let went=null; const go=g.ctx.goto; g.ctx.goto=async(id,o)=>{went=[id,o]}; g.use(); await g.steps(0.2,1/20); log.push(['goto',went]); g.ctx.goto=go;
 return log;

@@ -7,21 +7,31 @@ import numpy as np
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); OUT = ROOT + '/assets/audio'
 s = open(ROOT + '/src/lib/audio/manifest.js').read(); MAN = json.loads(s[s.index('{', s.index('export default')):].rstrip().rstrip(';'))
 MARGIN = .12
-LOUD = {'launch_rumble': -15, 'launch_crackle': -19, 'maxq_buffet': -16, 'reentry_roar': -16, 'retro_burn': -16, 'launch_ignition': -14}   # loops sit at -23 LUFS unless listed
-HOT = {'stage_bang': -9, 'touchdown': -9, 'parachute': -10, 'hatch_close': -13, 'hatch_open': -15, 'airlock_door': -14}                       # one-shots: loudest 100 ms, K-weighted dB
-def enc(x, path, br):  # br: kbit/s, or 'V5' for LAME quality
-    x = np.atleast_2d(x); q = ['-q:a', br[1:]] if isinstance(br, str) else ['-b:a', f'{br}k']; p = subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', '48000', '-ac', str(len(x)), '-i', '-', '-c:a', 'libmp3lame', *q, '-map_metadata', '-1', path], input=x.T.astype(np.float32).tobytes(), capture_output=True); assert p.returncode == 0, p.stderr
+LOUD = {'launch_rumble': -15, 'launch_crackle': -19, 'maxq_buffet': -16, 'reentry_roar': -16, 'retro_burn': -16, 'launch_ignition': -14, 'water_run': -20}   # loops sit at -23 LUFS unless listed
+HOT = {'stage_bang': -9, 'touchdown': -9, 'parachute': -10, 'hatch_close': -13, 'hatch_open': -15, 'airlock_door': -14, 'engine_cutoff': -17.5}                       # one-shots: loudest 100 ms, K-weighted dB
+import mp3
+enc = mp3.write
 def loud100(x):
     from dsp import kw, uniform_filter1d
     p = (kw(np.pad(np.atleast_2d(x), ((0, 0), (0, 4800)))) ** 2).mean(0); return 10 * np.log10(uniform_filter1d(p, 4800).max() + 1e-12)
+# Sounds with recorded layers cannot be built from nothing here (the recordings are not in the repository): these are cut from the finished files as they were at KEPT, so running this twice changes nothing more.
+KEPT = '4cfa64d'
+def kept(name):
+    with tempfile.NamedTemporaryFile(suffix='.mp3') as f: f.write(subprocess.run(['git', '-C', ROOT, 'show', f'{KEPT}:assets/audio/{name}.mp3'], capture_output=True, check=True).stdout); f.flush(); return mp3.read(f.name)
+def airlock_door():  # the first clunks stood 32 dB under the door that follows, and 26 ms late
+    for k in (1, 2):
+        x = kept(f'airlock_door_{k}'); a = np.abs(x); x = x[max(0, int(np.argmax(a > a.max() * .004)) - 96):]; t = np.arange(len(x)) / 48000; yield f'airlock_door_{k}', x * 10 ** (np.interp(t, [0, .5, .62], [12, 12, 0]) / 20)
+EDIT = {'airlock_door': airlock_door}
 def build(id):
     import dsp; from dsp import db, limit, lufs, sos, SR
     t0 = time.time(); d = MAN[id]; h = zlib.crc32(id.encode()); rows = []
     if id.startswith('music_'):
-        import music; dsp.seed(h); x = music.CUES[id[6:]](); x = sos(x, 'high', 24); x = x * db(-20 - lufs(x)); x = limit(x, db(-1.8), .006); files = [(id, x, 'V6')]
+        import music; dsp.seed(h); x = music.CUES[id[6:]](); x = sos(x, 'high', 24); x = x * db(-20 - lufs(x)); x = limit(x, db(-1.8), .006); files = [(id, x, 80)]
     elif d.get('loop'):
         import loops; dsp.seed(h); n = int(d['loop'] * SR); x = loops.L[id](n); assert x.shape[-1] == n; x = dsp.filt(x, lambda f: 1 / np.sqrt(1 + (14 / f) ** 6)); x = x * db(LOUD.get(id, -23) - lufs(x)); t3 = np.concatenate([x, x, x], -1); t3 = limit(t3, db(-1.8), .005); m = int(MARGIN * SR); x = t3[..., n - m:2 * n + m]; st = x.ndim > 1
         files = [(id, x, (112 if id in LOUD else 88) if st else 56)]
+    elif id in EDIT:
+        files = [(name, limit(x, db(-1.8), .0012), 96) for name, x in EDIT[id]()]
     else:
         import oneshots; f, n = oneshots.S[id]; n = d.get('n', 1); X = []
         for i in range(n):

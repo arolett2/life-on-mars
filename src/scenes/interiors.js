@@ -75,9 +75,9 @@ export async function loadInteriors(ctx, scene, { rooms = Object.keys(FILES), pr
   const cast = async (room, id, marker, o = {}) => {
     const r = by[room], m = r?.M(marker); if (!m || !ctx.people?.spawnPerson) return;
     try {
-      const p = await ctx.people.spawnPerson(ctx, id, { pos: m.pos.toArray(), yaw: m.yaw, anim: o.anim || 'idle', seat: o.seat, parent: r.group, probe: r.probe }); if (!p?.root) return;
+      const p = await ctx.people.spawnPerson(ctx, id, { pos: m.pos.toArray(), yaw: m.yaw, anim: o.anim || 'idle', seat: o.seat, parent: r.group, probe: r.probe }); if (!p?.root) return; p.home ||= { yaw: m.yaw, anim: o.anim || 'idle', seat: o.seat }; // where they go back to after a talk; who sits stays seated
       if (!p.root.parent) r.group.add(p.root); r.people.push(p); if (o.name) { r.named = { ...r.named, [id]: p }; }
-      const h = ctx.interact.add(p.root, { label: o.name ? 'Talk to ' + o.name : o.label || 'Talk', range: 2.6, through: true, onUse() { if (o.name) ctx.story.talk(id, p); else ctx.story.talk('citizen', p); } }); if (h?.remove) handles.push(h);
+      const h = ctx.interact.add(p.root, { label: o.name ? 'Talk to ' + o.name : o.label || 'Talk', range: 2.6, through: true, onUse: () => ctx.story.talk(o.name ? id : 'citizen', p) }); if (h?.remove) handles.push(h);
     } catch (e) { console.warn('person ' + id, e.message); }
   };
   if (by.bar) jobs.push(cast('bar', 'lida', 'lida', { name: 'Lida' }), cast('bar', 'whitlock', 'whitlock', { name: 'Whitlock', anim: 'sit_table', seat: 0.47 }), cast('bar', 'citizen_02', 'ex2', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_05', 'ex6', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_08', 'ex7', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_01', 'ex8', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_07', 'ex9', { anim: 'think' }), cast('bar', 'citizen_03', 'ex3', { anim: 'sit_table', seat: 0.47 }), cast('bar', 'citizen_04', 'ex4', { anim: 'sit', seat: 0.45 }), cast('bar', 'citizen_06', 'ex5', { anim: 'lean' }));
@@ -87,7 +87,7 @@ export async function loadInteriors(ctx, scene, { rooms = Object.keys(FILES), pr
 
   const inside = (p, pad = 0) => out.find((r) => p.x > r.box.min.x - pad && p.x < r.box.max.x + pad && p.z > r.box.min.z - pad && p.z < r.box.max.z + pad && p.y > r.box.min.y - 0.5 && p.y < r.box.max.y + 0.5) || null;
   const views = {}; for (const r of out) for (const k in r.meta.views || {}) { const c = r.meta.views[k]; views[k] = { pos: c.pos, yaw: c.yaw, pitch: c.pitch, fov: c.fov, setup: () => { api.settle(); } }; }
-  const beds = { arch: 'archive_hush' };
+  const beds = {}; // the archive's hush is the city's own bed (city.js)
   api.settle = () => { scan = 0; for (let i = 0; i < 12; i++) update(0.1, 0); for (const r of out) { const c = scene.getObjectByName('card_' + r.id); if (c) c.visible = !r.group.visible; } }; // the city's stand-in cards must not survive a jump into the room
   // the city's grade is made for a hazy cave under a sun shaft; rooms get a clean, neutral one, and the city's comes back at the door
   let cityLook = null;

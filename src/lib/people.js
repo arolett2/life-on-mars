@@ -365,7 +365,7 @@ class Person {
     this.fk(this.rest, this.opos); this.restW = this.W.map((q) => q.clone()); this.restX = this.X.map((q) => q.clone());
     this.fb = byName; this.eyes = ['Bip01_LEye', 'Bip01_REye'].map((k) => byName[k]).filter(Boolean); this.eyeRest = this.eyes.map((e) => e.quaternion.clone());
     this.cards = this.meshes.find((m) => m.userData.part === 'cards'); this.lash = this.meshes.find((m) => m.userData.lash); this.morphs = this.meshes.filter((m) => m.morphTargetDictionary); this.mw = {}; this.mt = {}; for (const m of this.morphs) for (const k in m.morphTargetDictionary) this.mw[k] = 0;
-    if (body.hair && !def.suited) { const hb = this.ix.Head; this.hair = makeHairMesh(body.hair, strandMaterial(body.hair), this.restW[hb]); this.hairMeta = body.hair.meta; this.bones[hb].add(this.hair); }
+    if (body.hair && !def.suited) { const hb = this.ix.Head; this.hair = makeHairMesh(body.hair, strandMaterial(body.hair), this.restW[hb]); this.hairMeta = body.hair.meta; hairDetail(this.hair, this.hair.material.userData.hair, this.hairMeta, 2, 0.0011); /* right from the first picture on, also one taken before the first update */ this.bones[hb].add(this.hair); }
     this.blob = makeBlob(); this.blob.visible = o.shadow !== false; root.add(this.blob);
     this.look = { yaw: 0, pitch: 0, eyaw: 0, epitch: 0, w: 0, target: null, off: false, sx: 0, sy: 0, st: 0 }; this.blink = { t: rnd(0.5, 4), v: 0, on: -1 }; this.sp = { on: false, w: 0, t: 0, next: 0, text: null, i: 0, amp: 0, pause: 0 };
     this.expr = { ...def.expr }; this.ground = o.ground || null; this.path = null; this.seatH = o.seat === true ? 0.48 : typeof o.seat === 'number' ? o.seat : o.seat && o.seat.y != null ? o.seat.y : null;

@@ -37,9 +37,11 @@ def breath_hard_out(i): return breath(u(0.72, 0.92), False, True)
 def regulator(i):
     n = N(1.1); t = T(n); y = sweepnoise(n, 4200 - 900 * t, 1.6, np.exp(-t * 2.6) * (1 - np.exp(-t / 0.02)) * (1 + .12 * slow(n, 24, -1, 1))) + 0.4 * sweepnoise(n, np.full(n, 6800.), 5, np.exp(-t * 3.5))
     put(y, modal(N(.05), [1900, 3300, 5200], [.02, .015, .01], [1, .7, .4]), 0, 3); put(y, modal(N(.05), [1500, 2700], [.02, .015], [1, .6]), 0.92, 1.4); return y
+def beat(n, f0, f1, t60, drop):  # a thump with its second and third harmonic, so that small speakers have something to give
+    t = T(n); p = 2 * np.pi * np.cumsum(f1 + (f0 - f1) * np.exp(-t / drop)) / SR; e = exp_env(n, t60, .0015); return (np.sin(p) + .42 * np.sin(2 * p + .4) + .30 * np.sin(3 * p + .9) * np.exp(-t / .05)) * e
 @snd(2)
 def heartbeat(i):
-    n = N(0.85); y = np.zeros(n); lub = thump(N(.22), 78, 46 + 3 * i, .16, .03) + .22 * burst(N(.22), 40, 190, .09, .004); dub = thump(N(.16), 96, 62, .1, .02) + .2 * burst(N(.16), 60, 260, .06, .003); put(y, lub, .02); put(y, dub, .30 + .015 * i, .68); return sos(y, 'low', 260)
+    n = N(0.85); y = np.zeros(n); lub = beat(N(.22), 78, 46 + 3 * i, .16, .03) + .22 * burst(N(.22), 40, 190, .09, .004); dub = beat(N(.16), 96, 62, .1, .02) + .2 * burst(N(.16), 60, 260, .06, .003); put(y, lub, 0); put(y, dub, .28 + .015 * i, .68); return sos(y, 'low', 420)
 @snd(4)
 def servo(i):
     d = u(.18, .42); n = N(d); t = np.linspace(0, 1, n); f = u(290, 380) * (1 + .5 * np.minimum(1, np.minimum(t, 1 - t) * 6)); p = 2 * np.pi * np.cumsum(f) / SR; e = np.minimum(1, np.minimum(t, 1 - t) * 14)
@@ -50,7 +52,7 @@ def cloth(i):
     put(y, kit('foley-fabric-slide' if i % 2 else 'foley-fabric-touch', u(.75, 1.05)), 0, 1.6); return fade(sos(y, 'low', 7000), .01, .05)
 @snd(5)
 def suit_thud(i):
-    n = N(.34); y = thump(n, u(92, 112), u(44, 54), .17, .018) + .4 * modal(n, [138, 212, 305], [.09, .06, .04], [1, .6, .35], .06, .003) + .28 * burst(n, 60, 420, .08, .002); put(y, thump(N(.16), 74, 48, .09), u(.07, .1), .45); return sos(y, 'low', 700)
+    n = N(.34); y = thump(n, u(92, 112), u(44, 54), .17, .018) + 1.5 * modal(n, [156, 224, 310], [.09, .07, .05], [1, .8, .5], .06, .003) + .34 * burst(n, 90, 480, .08, .002); put(y, thump(N(.16), 74, 48, .09), u(.07, .1), .45); return sos(y, 'low', 700)
 @snd()
 def helmet_seal(i):
     n = N(1.5); y = np.zeros(n); put(y, kit('foley-plastic-slide', .55), 0, .4); put(y, kit('mechanical-latch-heavy', .62), .42, 1); put(y, metal(N(.4), 420, .22, 12), .47, .6); put(y, thump(N(.2), 150, 85, .12), .47, .9); put(y, kit('click-latch-firm', .7), .74, .8); m = N(.7); put(y, sweepnoise(m, np.linspace(5200, 2200, m), 1.2, np.exp(-np.linspace(0, 6, m))), .52, .16); return y
@@ -165,23 +167,23 @@ def crackle(n, rate, env, lo=.0006, hi=.004):
 @snd()
 def launch_ignition(i):
     n = N(6.5); t = T(n); up = 1 / (1 + np.exp(-(t - 1.5) / .16)); out = []; hh = ir(1.8, .5)
-    pre = np.exp(-((t - .7) / .5) ** 2); com = band(n, 22, 75) * 1.2 * up
+    pre = np.exp(-(np.maximum(0, .7 - t) / .75) ** 2 - (np.maximum(0, t - .7) / .5) ** 2); com = band(n, 22, 75) * 1.2 * up
     for c in range(2):
-        y = .10 * sweepnoise(n, 900 + 1800 * np.minimum(1, t / 1.3), 1.2, pre) + com + morph(n, [(60, 180, 1), (180, 600, .7), (600, 2200, .4), (2200, 8000, .18)], [up * slow(n, 7, .5, 1), up * slow(n, 10, .4, 1), up * slow(n, 14, .35, 1), up * slow(n, 18, .3, 1)]); y += .35 * crackle(n, 420, up)
+        y = .16 * sweepnoise(n, 900 + 1800 * np.minimum(1, t / 1.3), 1.2, pre) + com + morph(n, [(60, 180, 1), (180, 600, .95), (600, 2200, .62), (2200, 8000, .28)], [up * slow(n, 7, .5, 1), up * slow(n, 10, .4, 1), up * slow(n, 14, .35, 1), up * slow(n, 18, .3, 1)]); y += .35 * crackle(n, 420, up)
         for k, tt in enumerate((.32, .95, 1.38, 1.46, 1.55)): put(y, thump(N(.8), 95, 28, .5, .04), tt + .004 * c, [.35, .4, 1.8, 1.6, 1.4][k]); put(y, burst(N(.2), 80, 1800, .1, .001), tt, [.2, .2, .8, .7, .6][k])
-        out.append(np.tanh(verb(y, hh, .5, False) * .55))
+        out.append(verb(y, hh, .5, False))
     x = np.stack(out); return fade(x, .05, 2.2)
 @snd(2)
 def stage_bang(i):
     n = N(2.6); y = np.zeros(n)
-    for k, (t0, g) in enumerate([(0, 1), (.045, .6), (.21 + .05 * i, .75)]): put(y, thump(N(1.0), 120, 30, .6, .025), t0, 1.8 * g); put(y, burst(N(.5), 60, 2600, .16, .0004), t0, 1.0 * g); put(y, metal(N(1.6), 68 + 25 * k, 1.3, 22, 1, .0006), t0, 1.0 * g)
+    for k, (t0, g) in enumerate([(0, 1), (.045, .6), (.21 + .05 * i, .75)]): put(y, thump(N(1.0), 120, 30, .6, .025), t0, 1.8 * g); put(y, burst(N(.5), 60, 2600, .16, .0004), t0, 1.0 * g); put(y, metal(N(1.6), 68 + 25 * k, 1.3, 22, 1, .0006), t0, 1.0 * g); put(y, burst(N(.3), 1000, 3000, .09, .002), t0 + .002, 2.2 * g)
     [put(y, metal(N(.2), u(700, 1900), .1, 6), u(.3, 1.3), u(.04, .15)) for _ in range(9)]; return np.tanh(verb(y, ir(.6, .25), .35, False) * .8)
 @snd()
-def engine_cutoff(i):
-    n = N(4); t = T(n); e = np.where(t < .5, 1, np.exp(-(t - .5) / .09)) + .12 * np.exp(-np.maximum(0, t - .5) / .6) * (t > .5); com = band(n, 22, 90); out = []
+def engine_cutoff(i):  # begins at the cut: the last of the roar, no louder than the hum it takes over from, falls away; the frame springs back; metal settles
+    n = N(3.5); t = T(n); e = np.exp(-t / .09) + .12 * np.exp(-t / .6); com = band(n, 22, 90); out = []
     for c in range(2):
-        y = (1.1 * com + morph(n, [(90, 400, 1), (400, 2000, .5), (2000, 7000, .2)], [slow(n, 8, .5, 1), slow(n, 12, .4, 1), slow(n, 16, .3, 1)])) * e; put(y, thump(N(.8), 70, 26, .5, .05), .56, 1.2); put(y, metal(N(1.2), 92, .9, 14, .7, .003), .58, .35); [put(y, metal(N(.35), f, .16, 7), tt, g) for f, tt, g in ((1200, 1.35, .08), (860, 1.95, .05), (1500, 2.9, .035))]; out.append(y)
-    return fade(np.stack(out), .02, .5)
+        y = .115 * (1.1 * com + morph(n, [(90, 400, 1), (400, 1200, .3)], [slow(n, 8, .5, 1), slow(n, 12, .4, 1)])) * e; put(y, thump(N(.8), 70, 26, .5, .05), .06, 1.9); put(y, metal(N(1.2), 92, .9, 14, .9, .002), .08, .6); put(y, burst(N(.3), 150, 700, .12, .003), .06, .5); [put(y, metal(N(.35), f, .16, 7), tt, g) for f, tt, g in ((1040, .5, .22), (1200, .85, .36), (860, 1.45, .24), (1320, 1.82, .12), (1500, 2.4, .18))]; out.append(y)
+    return fade(np.stack(out), .004, .5)
 @snd(4)
 def rcs(i): d = u(.25, .5); n = N(d + .5); y = np.zeros(n); m = N(d); t = np.linspace(0, 1, m); put(y, band(m, 45, 420, 2, -.4) * np.minimum(1, np.minimum(t * 30, (1 - t) * 14)), .012, .5); put(y, thump(N(.3), 115, 45, .18, .02), 0, 1.4); put(y, thump(N(.25), 85, 45, .13), d, .8); put(y, metal(N(.4), 260, .2, 8), 0, .25); put(y, metal(N(.3), 330, .15, 8), d, .15); return sos(y, 'low', 2400)
 @snd(5)
@@ -260,9 +262,11 @@ def airlock_door(i):
     a, b = (.6, 2.6) if i == 0 else (.7, 2.62); m = N(.9); put(y, sweepnoise(m, np.linspace(3500, 1200, m), .9, np.exp(-np.linspace(0, 5, m))), a if i == 0 else b + .1, .3); put(y, thump(N(.8), 90, 32, .5, .04), b, 1.4 if i == 0 else 2.2); put(y, metal(N(1.2), 74, 1.0, 20, .9, .0015), b, .7 if i == 0 else 1.1); return verb(y, ir(1.1, .4), .3)
 @snd(2)
 def tool_ratchet(i): y = np.zeros(N(1.4 + .3 * i)); [put(y, kit('mechanical-ratchet-' + ('heavy', 'light')[i], u(.72, .8)), .02 + k * .46, 1) for k in range(2 + i)]; [put(y, metal(N(.06), 1700, .03, 6), .02 + k * .046, .12) for k in range(24)]; return y
+def iron(n, f0, t60):  # a struck block: many partials of nearly the same strength, none of them alone, each a close pair
+    r = np.array([1, 1.47, 2.09, 2.56, 3.39, 4.08, 5.18, 6.21, 7.45, 9.1, 11.3, 13.9]) * (1 + R.normal(size=12) * .02); f = np.concatenate([f0 * r, f0 * r * (1 + R.uniform(.004, .012, 12))]); a = np.tile(np.array([.55, .8, 1, .9, 1, .8, .85, .65, .6, .5, .4, .3]), 2) * R.uniform(.7, 1, 24); return modal(n, f, t60 * (f0 / f) ** .5, a * .4, 0, .00015)
 @snd(4)
 def tool_hammer(i):
-    y = np.zeros(N(1.5)); [(put(y, metal(N(.9), 330 + 40 * i, .5, 16, 1.2, .0002), tt, .8 * g), put(y, burst(N(.05), 800, 6000, .015), tt, .5 * g), put(y, thump(N(.15), 170, 100, .07), tt, .6 * g)) for tt, g in ([(.01, 1)], [(.01, .8), (.42, 1)], [(.01, 1), (.09, .15)], [(.01, .7), (.36, .85), (.7, 1)])[i]]; return y
+    y = np.zeros(N(1.5)); [(put(y, iron(N(.9), 330 + 40 * i, .32), tt, .8 * g), put(y, burst(N(.06), 700, 8000, .022), tt, 2.4 * g), put(y, thump(N(.15), 170, 100, .07), tt, .7 * g)) for tt, g in ([(0, 1)], [(0, .8), (.41, 1)], [(0, 1), (.08, .15)], [(0, .7), (.35, .85), (.69, 1)])[i]]; return y
 @snd()
 def tool_grinder(i): n = N(4.2); t = T(n); r = np.clip(t / .5, 0, 1) * np.clip((4.2 - t) / 1.1, 0, 1); ld = np.clip((t - .9) / .15, 0, 1) * np.clip((2.8 - t) / .2, 0, 1); p = 2 * np.pi * np.cumsum(20 + (430 - 60 * ld) * r ** .6) / SR; return r * (.2 * np.sin(p) + .2 * np.sin(2 * p) + .14 * np.sin(4.02 * p) + .1 * band(n, 1500, 7000)) + ld * slow(n, 22, .5, 1) * (.35 * band(n, 2500, 9000) + .16 * sweepnoise(n, np.full(n, 3100.), 7, np.ones(n)))
 @snd()

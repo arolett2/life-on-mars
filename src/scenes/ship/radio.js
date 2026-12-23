@@ -3,7 +3,7 @@
 // Nothing of an answer gets lost: it waits while somebody else is speaking, and a line that was cut off is said again.
 import * as T from '../../lib/story/control.js';
 export function createRadio({ ctx, S, card, ops, K, after, sfx }) {
-  const { story, ui } = ctx; let talk = 0, pend = null, now = null, said = {}, climb = {}, chain = 0, epoch = 0, checking = -1, clock = 0, calm = 0, quiet = 0, gates = [], late = null;
+  const { story, ui } = ctx; let talk = 0, pend = null, now = null, said = {}, climb = {}, chain = 0, epoch = 0, checking = -1, clock = 0, calm = 0, quiet = 0, gates = [], late = null, hiss = null;
   const line = (desk, text, sec, began) => { talk++; const e = epoch, d = T.DESKS[desk]; const p = story.cue({ who: d ? d.who : desk, get text() { began?.(); return text; }, voice: d ? 'control' : undefined, sec }); return Promise.resolve(p).then((v) => { if (e === epoch) talk--; return v; }); };
   const key = () => (S.phase === 'transit' ? S.day : S.phase === 'launch' ? 'launch' : S.phase === 'ascent' ? 'ascent' : S.phase === 'coast' ? 'coast' : null);
   const none = () => (S.phase === 'entry' || (S.phase === 'reentry' && S.plasma > 0.3) ? T.NO_ANSWER.plasma : ['landing', 'home', 'marsUp', 'down'].includes(S.phase) && S.script !== 'reentry' ? T.NO_ANSWER.field : S.phase === 'reentry' ? null : T.NO_ANSWER.far);
@@ -14,7 +14,7 @@ export function createRadio({ ctx, S, card, ops, K, after, sfx }) {
     for (const [d, s] of a) for (;;) { if (kept) await room(); if (e !== epoch) return false; const n = chain; let on = false; await line(d, s, secs(s), () => { on = true; }); if (n !== chain || e !== epoch) return false; if (!kept || (on && !story.talking)) break; }
     return true;
   }
-  async function deliver(p) { now = p; S.wait = 0; const e = epoch, a = p.old ? [['Marguerite', T.KEPT], ...p.a] : p.a; await room(); if (e !== epoch) return; sfx('radio_static', { vol: 0.12 }); const heard = await speak(a, e, true); if (e !== epoch) return; now = null; if (heard) { said[p.key] = true; if (p.set) story.set?.(p.set, true); } }
+  async function deliver(p) { now = p; S.wait = 0; const e = epoch, a = p.old ? [['Marguerite', T.KEPT], ...p.a] : p.a; await room(); if (e !== epoch) return; hiss = sfx('radio_static', { vol: 0.12 }); const heard = await speak(a, e, true); if (e !== epoch) return; hiss?.stop?.(0.4); hiss = null; now = null; if (heard) { said[p.key] = true; if (p.set) story.set?.(p.set, true); } }
   // small remarks give way to an answer that is on the air, and an answer lets a remark finish
   const say = K.say; K.say = (t, sec = 4, who = '') => { if (now && onAir()) { late = { t, sec, who, at: clock }; return; } quiet = clock + Math.min(4, sec); say(t, sec, who); };
   const api = {
@@ -26,7 +26,7 @@ export function createRadio({ ctx, S, card, ops, K, after, sfx }) {
       sfx('squelch_in', { vol: 0.8 }); const q = c.q.filter((x) => !said[k + x.t] || x === c.q[c.q.length - 1]); card.show({ id: 'radio', title: c.title, options: q.map((x) => x.t), sec: 14, pick: (i) => { const x = q[i]; sfx('squelch_out', { vol: 0.8 }); K.say(x.t, 2.6, 'Lark'); pend = { key: k + x.t, t: c.wait, sec: c.wait, real: c.real, a: x.a, set: x.set }; S.wait = c.real; if (c.real > 60) after(2.8, () => { if (pend) K.say(T.SENT.long(Math.round(c.real / 60)), 4); }); } });
     },
     // what was asked in one chapter and not answered yet is handed over by Marguerite in the next
-    reset(phase) { epoch++; chain++; talk = 0; climb = {}; gates = []; late = null; calm = quiet = 0; if (phase === 'launch') said = {}; const w = pend || now; pend = now = null; S.wait = 0; if (w && ['transit', 'landing'].includes(phase)) pend = { ...w, t: 11, sec: 11, real: 0, old: true }; },
+    reset(phase) { hiss?.stop?.(0.4); hiss = null; epoch++; chain++; talk = 0; climb = {}; gates = []; late = null; calm = quiet = 0; if (phase === 'launch') said = {}; const w = pend || now; pend = now = null; S.wait = 0; if (w && ['transit', 'landing'].includes(phase)) pend = { ...w, t: 11, sec: 11, real: 0, old: true }; },
     update(dt) {
       clock += dt; calm = story.talking || ui.choosing || ui.docOpen ? 0 : calm + dt;
       if (late && !(now && onAir())) { const l = late; late = null; if (clock - l.at < 8) K.say(l.t, l.sec, l.who); }

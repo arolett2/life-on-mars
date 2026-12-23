@@ -57,7 +57,7 @@ def alarm_caution(n):
 @loop
 def launch_rumble(n):
     out = []; e = slow(n, 1.2, .7, 1); sub = band(n, 18, 55, 3) * slow(n, 5, .55, 1) * 1.25 + band(n, 28, 90, 2) * slow(n, 8, .4, 1)
-    for c in range(2): out.append(np.tanh((sub + morph(n, [(70, 200, .95), (200, 600, .6), (600, 1800, .3), (1800, 6000, .10)], [slow(n, r, .3, 1) for r in (9, 13, 18, 24)])) * .55 * e))
+    for c in range(2): out.append((sub + morph(n, [(70, 200, .95), (200, 600, .6), (600, 1800, .3), (1800, 6000, .10)], [slow(n, r, .3, 1) for r in (9, 13, 18, 24)])) * e)  # never squash these with tanh: it takes the weight out and leaves a buzz
     return np.stack(out)
 @loop
 def launch_crackle(n):
@@ -66,7 +66,7 @@ def launch_crackle(n):
     return np.stack(out)
 @loop
 def maxq_buffet(n):
-    e = slow(n, 3.5, .15, 1, 1.4); y = band(n, 16, 60, 2) * 1.2 * e; hits = np.zeros(n); [put(hits, thump(N(.5), u(55, 95), 26, u(.15, .35), .03), u(0, n / SR), R.lognormal(-.2, .5), True) for _ in range(int(n / SR * 6))]; return np.stack([np.tanh(.6 * (y + hits + morph(n, [(60, 250, .8), (250, 900, .4), (900, 4000, .16)], [e * slow(n, 9, .2, 1), e * slow(n, 14, .2, 1), e ** 2 * slow(n, 20, .2, 1)]))) for _ in range(2)])
+    e = slow(n, 3.5, .15, 1, 1.4); y = band(n, 16, 60, 2) * 1.2 * e; hits = np.zeros(n); [put(hits, thump(N(.5), u(55, 95), 26, u(.15, .35), .03), u(0, n / SR), R.lognormal(-.2, .5), True) for _ in range(int(n / SR * 6))]; return np.stack([y + hits + morph(n, [(60, 250, .8), (250, 900, .4), (900, 4000, .16)], [e * slow(n, 9, .2, 1), e * slow(n, 14, .2, 1), e ** 2 * slow(n, 20, .2, 1)]) for _ in range(2)])
 @loop
 def rattle(n):
     def side():
@@ -77,11 +77,11 @@ def rattle(n):
         return y
     return two(side, n)
 @loop
-def reentry_roar(n):
-    e = slow(n, .8, .6, 1); c = band(n, 25, 110, 2) * slow(n, 6, .4, 1); return np.stack([np.tanh(.55 * e * (c + morph(n, [(90, 300, .8), (300, 900, .75), (900, 2600, .5), (2600, 9000, .24)], [slow(n, r, .45, 1) for r in (4, 6, 9, 13)]))) + .05 * e * crackle(n, 60, slow(n, 1, .1, 1)) for _ in range(2)])
+def reentry_roar(n):  # the fire, after the Orion film: a rush strongest at 1 to 2 kHz, next to nothing under 100 Hz. The deep rumble of a slow capsule is another sound (maxq_buffet, or one of its own)
+    e = slow(n, .8, .75, 1); return np.stack([e * morph(n, [(130, 450, .30), (450, 950, .62), (950, 2100, 1), (2100, 4500, .60), (4500, 10000, .26)], [slow(n, r, .6, 1) for r in (4, 6, 9, 13, 17)]) for _ in range(2)])
 @loop
 def retro_burn(n):
-    p = fm(n, 88, 1.2, 1.5); c = band(n, 24, 80, 2) * slow(n, 7, .5, 1) + .18 * np.sin(p); return np.stack([np.tanh(.6 * (c + morph(n, [(80, 260, .95), (260, 900, .6), (900, 3000, .3), (3000, 9000, .12)], [slow(n, r, .45, 1) for r in (8, 12, 18, 25)]))) + .05 * crackle(n, 130, slow(n, 2, .3, 1)) for _ in range(2)])
+    p = fm(n, 88, 1.2, 1.5); c = band(n, 24, 80, 2) * slow(n, 7, .5, 1) + .18 * np.sin(p); return np.stack([1.0 * (c + morph(n, [(80, 260, .95), (260, 900, .6), (900, 3000, .3), (3000, 9000, .12)], [slow(n, r, .45, 1) for r in (8, 12, 18, 25)])) + .05 * crackle(n, 130, slow(n, 2, .3, 1)) for _ in range(2)])
 
 # ---- earth -----------------------------------------------------------------------------------------------------------
 def syll(d, f, am=0, h=.12, noise=0):  # one bird syllable: f = control points in Hz
@@ -161,3 +161,12 @@ def fridge(n): return hum(n, 50, [(1, .3), (2, 1), (3, .2), (4, .45), (6, .2), (
 def radio_static(n): return morph(n, [(400, 1200, .7), (1200, 3300, 1)], [slow(n, 3, .7, 1), slow(n, 5, .6, 1)]) + .5 * ticks(n, 25, np.ones(n), 900, 2800) + .05 * np.sin(fm(n, 1370, 4, .5))
 @loop
 def tape_hiss(n): t = T(n); y = band(n, 1200, 9500, 1, .3) * (1 + .1 * slow(n, 2, -1, 1)) + .16 * np.sin(2 * np.pi * q(50, n) * t) + .06 * np.sin(2 * np.pi * q(150, n) * t) + .12 * band(n, 60, 400); return y + .7 * ticks(n, 5, np.ones(n), 1500, 6000)
+@loop
+def water_run(n):  # a tap or a jet that keeps running: the middle of pour, on a circle
+    y = np.zeros(n)
+    for _ in range(int(n / SR * 200)): f = max(330, R.lognormal(np.log(970), .42)); m = N(u(.012, .04)); t = T(m); put(y, np.sin(2 * np.pi * f * (1 + 2.5 * t) * t) * np.exp(-6 * np.arange(m) / m), u(0, n / SR), R.lognormal(-1, .7), True)
+    return y + band(n, 1500, 6000) * .08
+@loop
+def servo_run(n):  # the small gears of the survey robot, for as long as she drives
+    p = fm(n, 372, 5, 1.4); w = 1 + .16 * np.sin(2 * np.pi * q(3.1, n) * T(n)); y = sum(np.sin(p * k + k) * a for k, a in [(1, .5), (2, .7), (3, .3), (5, .3), (8, .2), (11, .1)]) * w
+    y = y * .6 + 1.1 * band(n, 900, 4800) * (1 + .5 * np.sin(p / 4)) * w; return y + 1.4 * ticks(n, 26, np.ones(n), 900, 2600)

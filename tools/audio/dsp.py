@@ -1,6 +1,6 @@
 """Signal tools for the sound build. 48 kHz mono float arrays unless a function says stereo (2, n).
 Loops are periodic by construction: noise, modulators, events and filters are all circular over the loop length."""
-import subprocess, numpy as np
+import numpy as np
 from scipy import signal
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 SR = 48000
@@ -68,9 +68,7 @@ def verb(x, h, wet, tail=True, circ=False):
     if circ: n = len(x); hh = np.zeros(n); [np.add.at(hh, np.arange(len(h)) % n, h)]; return x + wet * np.fft.irfft(np.fft.rfft(x) * np.fft.rfft(hh), n)
     y = signal.fftconvolve(x, h) * wet; y[:len(x)] += x; return y if tail else y[:len(x)]
 def stereo(l, r): return np.stack([l, r])
-def load(f, mono=True):
-    x = np.frombuffer(subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-ac', '1' if mono else '2', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True).stdout, np.float32).astype(float)
-    return x if mono else x.reshape(-1, 2).T.copy()
+def load(f, mono=True): import mp3; return mp3.read(f, mono)
 def fade(x, a=0.002, b=0.02):
     n = x.shape[-1]; i, j = max(1, N(a)), max(1, min(n, N(b))); x = x.copy(); x[..., :i] *= np.linspace(0, 1, i); x[..., n - j:] *= 0.5 + 0.5 * np.cos(np.linspace(0, np.pi, j)); return x
 _kb = signal.bilinear_zpk  # (K weighting below, ITU-R BS.1770)

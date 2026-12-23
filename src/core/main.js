@@ -36,7 +36,7 @@ async function gotoScene(id, { spawn = 'default', from = curId, fade = true, vei
   if (busy) return; busy = true;
   if (inst && fade && !veil && !TEST) await ui.fade(1, 1.2);
   const show = () => load.classList.add('on'), slowLoad = veil ? setTimeout(show, 9000) : show(); progress(0.05, 'Loading');
-  ui.loose(); if (inst) { player.setController(null); inst.exit?.(); if (!veil) ctx.audio.stopAll?.(0.6); interact.clear(); ui.instrument(null); engine.scene?.remove(engine.camera); const old = inst.scene; inst.dispose?.(); clearProbes(); releaseGPU(old); inst = null; }
+  ui.loose(); if (inst) { player.setController(null); inst.exit?.(); if (!veil) { ctx.audio.stopAll?.(0.6); ctx.audio.ambience?.(null, 0.6); ctx.audio.suit?.(false); ctx.audio.setMuffle?.(0); } interact.clear(); ui.instrument(null); engine.scene?.remove(engine.camera); const old = inst.scene; inst.dispose?.(); clearProbes(); releaseGPU(old); inst = null; }
   try {
     const mod = (await (SCENES[id] || SCENES._t)()).default;
     player.mode = 'none'; player.controller = null; player.heightAt = null; player.gravity = 9.81; player.inSuit = false; player.speedScale = 1; player.setColliders([]);

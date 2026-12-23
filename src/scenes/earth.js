@@ -8,11 +8,14 @@ import { createBirds, createMist } from './earth/fx.js';
 import { mergeTints, shadowProxies } from './earth/merge.js';
 import { groundMaterial, apronMaterial, createPlants, createScrub, createSurf, floodPools, layGround } from './earth/ground.js';
 import { castUnder } from './earth/surfaces.js';
-import { createMirror, createGhosts } from './earth/reflect.js';
+import { createGhosts } from './earth/reflect.js';
 import { loadWhite, makeRoom, createWhiteRoom, LOCK } from './earth/whiteroom.js';
-import { createSuitUp, takeOut } from './earth/suitup.js';
+import { createSuitUp } from './earth/suitup.js';
+import { clearRack, hangSuits } from './earth/hungsuits.js';
+import { createMirror } from './earth/mirror.js';
 import { createCrew } from './earth/crew.js';
 import { createSwingDoor } from './earth/doors.js';
+import { createLiftGates } from './earth/lift.js';
 import { createFixtures } from './earth/fixtures.js';
 import { loadWork, createPadWork } from './earth/padwork.js';
 import { firmGround, openWalls, fence } from './edges.js';
@@ -46,7 +49,9 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
     const inside = p.z > -22.6 && p.x < 31 && p.y < 8, high = p.y > 20, half = inside ? 25 : high ? 112 : 62, cy = inside ? 4 : high ? 48 : 12; const cx = inside ? (p.x > 18.3 ? 20 : 0) : high ? 42 : p.x, cz = inside ? -13 : high ? -150 : p.z - 22; // from the tower the box takes in arm, pad, apron and hall: the sun is so low that depth is free
     const tex = (2 * half) / map; if (area.half === half && Math.hypot(cx - area.cx, cz - area.cz) < half * 0.12 && Math.abs(cy - (area.cy || 0)) < 4) return; Object.assign(area, { cx, cz, cy, half });
     sun.shadow.normalBias = tex * 2.6; const c = sun.shadow.camera; Object.assign(c, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 760 }); c.updateProjectionMatrix(); const s = (v) => Math.round(v / tex) * tex;
-    sun.target.position.set(s(cx), s(cy), s(cz)); sun.position.copy(sun.target.position).addScaledVector(SUN, 420); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); };
+    sun.target.position.set(s(cx), s(cy), s(cz)); sun.position.copy(sun.target.position).addScaledVector(SUN, 420); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); sun.shadow.needsUpdate = true; };
+  // tower, rocket and buildings stand still, so their shadow is not drawn anew in every frame: thirty times a second beside something that moves, else fifteen
+  let shade = 0; const reshade = (dt) => { if (inst.back) return; shade -= dt; if (shade > 0) return; shade = (lift.state !== 'idle' || swing.open > 0.01 || suit.wearing ? 1 / 30 : 1 / 15) - 0.004; sun.shadow.needsUpdate = true; };
 
   // ---------------------------------------------------------------- signs, screens, posters, decals
   const art = makeArt(ctx, { hall: interior, ext: exterior, rocket: rocket.root, pad: exterior }, M, { flag });
@@ -60,9 +65,9 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
 
   // ---------------------------------------------------------------- effects
   const amb = [sky.ambient.r * 2.2, sky.ambient.g * 2.2, sky.ambient.b * 2.2].map((v) => Math.min(v, 1)), rocketFx = new THREE.Group(); exterior.add(rocketFx);
-  const mist = createMist({ sunDir: SUN, sunColor: sky.sunColor, sunI: sky.sunIntensity, ambient: sky.ambient }); exterior.add(mist.object3D); live.push(mist);
+  const TANK = [3.5, 1.95, -171, 9.9, 1.95, -171, 1.13], mist = createMist({ tank: TANK, sunDir: SUN, sunColor: sky.sunColor, sunI: sky.sunIntensity, ambient: sky.ambient }); exterior.add(mist.object3D); live.push(mist);
   const vents = [[...b(3.4, 187.2, 53.5), 7, 1.2], [...b(-3.2, 186.6, 45), 5.5, 1.1], [...b(-3.6, 187.6, 58.6), 4, 1], [...b(-4.4, 192.8, 66.4), 2.6, .9], [...b(2.8, 186.6, 36), 5, 1], [...b(-3, 181, 4.5), 9, .9], [...b(5, 180, 3.5), 9, .8], [...b(-1.1, 171.6, 0.5), 1.9, .9], [...b(1.3, 170.6, 0.7), 1.6, .8]];
-  const vapour = createMist({ emitters: vents, sunDir: SUN, sunColor: sky.sunColor, sunI: sky.sunIntensity, ambient: sky.ambient }); rocketFx.add(vapour.object3D); live.push(vapour);
+  const vapour = createMist({ tank: TANK, emitters: vents, sunDir: SUN, sunColor: sky.sunColor, sunI: sky.sunIntensity, ambient: sky.ambient }); rocketFx.add(vapour.object3D); live.push(vapour);
   const birds = createBirds(26); exterior.add(birds.object3D); live.push(birds);
   const beacons = Object.keys(M).filter((k) => k.startsWith('beacon')).map((k, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshStandardMaterial({ color: 0x400500, emissive: 0xff2a10, emissiveIntensity: 1 })); m.position.copy(M[k].pos); exterior.add(m); return { m, i }; });
   // xenon floods still on the vehicle from the night shift (no shadows: one sun casts, nothing else)
@@ -79,7 +84,7 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   const pApron = await cap({ pos: b(14, 110, 5), near: 0.5 }), pTop = await cap({ pos: b(-13, 184, 80), near: 0.3, hide: [rocketFx] });
   applyProbe(rocket.root, pApron); applyProbe(ext.root, pApron); applyProbe(pad.root, pApron); void pTop;
   const pHall = await cap({ pos: b(0, 11, 4), min: b(-18, 22, 0).map((v, i) => [-18, 0, -22.4][i]), max: [18, 11.6, 0], size: 256 });
-  const rack = takeOut(hall.root, [20.95, 0, -9.8], [22.05, 1.79, -9.12], 'lark'), shelf = takeOut(hall.root, [21.3, 2.05, -9.5], [21.9, 2.6, -8.9], 'larkhelmet'); // Lark's own suit: it leaves the peg when you put it on
+  clearRack(hall.root); // the suits on the pegs come from the suit itself, further down
   const isSuit = (o) => { const bb = new THREE.Box3().setFromObject(o); return bb.min.x > 18; };
   hall.root.traverse((o) => { if (o.isMesh) o.userData.suit = isSuit(o); });
   const pSuit = await cap({ pos: b(25, 12.8, 1.7), min: [18.6, 0, -16], max: [30.6, 3.1, -9] });
@@ -95,7 +100,6 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   const paneCam = () => { const lampsLit = []; interior.traverse((o) => { if (o.isMesh && o.visible && /^(emissive|screen|glow)/.test(o.material.name)) lampsLit.push(o); }); return { pos: b(0, 15, 3), min: [-18, 0, -22.4], max: [18, 11.6, 0], size: 128, hide: [...lampsLit, exterior, sky.object3D] }; };
   const pPane = await cap(paneCam()), panes = []; hall.root.traverse((o) => { if (o.isMesh && /^glass(~|@|$)/.test(o.material.name)) { const bb = new THREE.Box3().setFromObject(o); if (bb.min.z < -21) { applyProbeOne(o, pPane); o.material.envMapIntensity = 0.55; panes.push(o); } else o.material.envMapIntensity = 0.16; } });
   const ghosts = createGhosts(-22.07); exterior.add(ghosts.object3D);
-  const mirror = M.mirror && createMirror(engine, scene, { pos: M.mirror.pos, w: 1.18, h: 1.6, min: [18.7, 0, -16], max: [30.58, 3.1, -9], cap }); if (mirror) { interior.add(mirror.object3D); live.push(mirror); }
   let poolObj = null;
   // standing water on the apron: irregular pools with a sharp reflection of the vehicle, taken from where most people stand
   { const rnd = ((s) => () => (s = (s * 16807) % 2147483647) / 2147483647)(41), at = [[25.6, -73, 1.5], [30, -79, 2.2], [22.5, -84, 2.6], [17, -90, 1.6], [13.2, -101.5, 3.0], [19.5, -106, 2.2], [7.5, -108, 2.4], [2.5, -115.5, 3.4], [8.5, -121, 2.0], [-3.5, -127, 2.6], [-1, -137, 1.8], [-9.5, -138, 3.0], [-15.5, -149, 2.2], [-9, -158, 3.4], [-23, -158, 2.0], [-16.5, -169, 1.7], [-26, -171, 2.4], [32, -98, 3.4], [36, -118, 3], [-24, -120, 3.6], [-34, -98, 3], [4, -66, 3], [-10, -48, 3.4], [12, -40, 2.4]];
@@ -113,7 +117,7 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   // ---------------------------------------------------------------- case and people
   const kase = art.makeCase(); kase.position.copy(M.case.pos); kase.rotation.y = -Math.PI / 2 + 0.12; interior.add(kase); applyProbe(kase, pHall);
   const folk = {}; const spawn = async (id, o, key = id) => { try { const p = await people.spawnPerson(ctx, id, { probe: pHall, parent: scene, ...o }); if (p && p.root) { if (!p.root.parent) scene.add(p.root); folk[key] = p; } return p; } catch (e) { console.warn('person', id, e.message); return null; } };
-  progress(0.85, 'People'); [rack, shelf].forEach((g) => mergeTints(g)); const suit = await createSuitUp(ctx, { scene, probe: pSuit, rack, helmetOnShelf: shelf });
+  progress(0.85, 'People'); const rack = new THREE.Group(), shelf = new THREE.Group(), suit = await createSuitUp(ctx, { scene, probe: pSuit, rack, helmetOnShelf: shelf }), hung = hangSuits(ctx, suit.own, { scene, probe: pSuit }); rack.add(hung.own); shelf.add(hung.ownHelmet); interior.add(hung.root, rack, shelf); suit.own.show(false); const mirror = createMirror(ctx, { scene, suit, probe: pSuit, applyProbe });
   const seatAt = (x, y, yaw) => ({ pos: b(x, y, 0), yaw, seat: 0.46, anim: 'sit' });
   await Promise.all([
     spawn('teo', { pos: b(12.62, 13.12, 0), yaw: Math.PI / 2, anim: 'idle' }),
@@ -121,14 +125,14 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
     spawn('citizen_01', seatAt(-5.4, 14.68, 0)), spawn('citizen_02', seatAt(-12.3, 11.28, 0)), spawn('citizen_04', seatAt(5.6, 8.38, 0)), spawn('citizen_06', { pos: b(7.4, 20.3, 0), yaw: 0.1, anim: 'idle' }), spawn('citizen_03', { pos: b(-0.4, 2.62, 0), yaw: Math.PI, anim: 'drink' }),
     spawn('crew_03', { pos: b(26.0, 74, 0), yaw: 2.6, anim: 'clipboard', probe: pApron }), spawn('crew_04', { pos: b(-15.9, 181, 0.02), yaw: -2.6, anim: 'idle', probe: pApron }),
   ]);
-  const closeout = await createCrew(ctx, { scene, room, folk }), swing = createSwingDoor(ctx, { at: [18.5, 0, -12.8], w: 1.6, h: 2.3, probe: pSuit, label: 'SUIT ROOM' }); interior.add(swing.group); const fixtures = createFixtures(ctx, { probe: pSuit }); interior.add(fixtures.group);
+  const closeout = await createCrew(ctx, { scene, room, folk }), swing = createSwingDoor(ctx, { at: [18.5, 0, -12.8], w: 1.6, h: 2.3, probe: pSuit, label: 'SUIT ROOM', lining: [-0.56, 0.19, pHall] }); interior.add(swing.group); const fixtures = createFixtures(ctx, { probe: pSuit }); interior.add(fixtures.group);
   const work = await createPadWork(ctx, workSet, { scene, probe: pApron }); exterior.add(work.root);
   const teoBox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.8, 0.6), new THREE.MeshBasicMaterial({ visible: false })); teoBox.position.set(...b(12.62, 13.12, 0.92)); scene.add(teoBox);
 
   // ---------------------------------------------------------------- doors and lift
   const doors = [0, 1].map((k) => ({ o: findNode(hall, 'DYN_door' + k), k })), door = { v: 0, col: null };
   doors.forEach((d) => { d.x0 = d.o ? d.o.position.x : 0; }); const doorCol = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.3, 0.06)); doorCol.position.set(...b(27.5, 16.12, 1.15)); scene.add(doorCol); doorCol.visible = true; doorCol.material = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  const cageGrp = new THREE.Group(); ['DYN_cage', 'DYN_gateS', 'DYN_gateN'].forEach((n) => { const o = findNode(pad, n); if (o) cageGrp.attach(o); }); const [gS, gN] = ['DYN_gateS', 'DYN_gateN'].map((n) => findNode(pad, n)); const gy = [gS, gN].map((g) => (g ? g.position.y : 0)); cageGrp.position.set(LIFT.x, LIFT.y0, LIFT.z); exterior.add(cageGrp); applyProbe(cageGrp, pApron);
+  const cageGrp = new THREE.Group(); ['DYN_cage', 'DYN_gateS', 'DYN_gateN'].forEach((n) => { const o = findNode(pad, n); if (o) cageGrp.attach(o); }); cageGrp.position.set(LIFT.x, LIFT.y0, LIFT.z); exterior.add(cageGrp); applyProbe(cageGrp, pApron); const gates = createLiftGates({ cage: cageGrp, pad: pad.root, parent: exterior, at: LIFT, mats, probe: pApron });
   const hidden = () => new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), dyn = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hidden()); m.position.set(x, y, z); cageGrp.add(m); return m; };
   const floor = dyn(2.56, 0.12, 2.84, 0, -0.06, 0); floor.userData.floor = true; const cageCol = [dyn(0.08, 2.4, 2.84, -1.3, 1.2, 0), dyn(0.08, 2.4, 2.84, 1.3, 1.2, 0)], gateCol = [dyn(2.6, 2.2, 0.08, 0, 1.1, 1.42), dyn(2.6, 2.2, 0.08, 0, 1.1, -1.42)];
   // fixed gates: nobody walks into the open shaft while the cage is away
@@ -140,18 +144,18 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   const call0 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.3), hidden()), call1 = call0.clone(); call0.position.set(...b(-18.5, 185.35, 1.25)); call1.position.set(-18.7, 79.2, -189.1); scene.add(call0, call1);
   const inCage = () => Math.abs(player.pos.x - LIFT.x) < 1.35 && Math.abs(player.pos.z - LIFT.z) < 1.45 && Math.abs(player.pos.y - lift.y) < 1.2;
   function updateLift(dt) {
-    const L = lift; let sp = 0; const top = L.at === 1; const want = L.state === 'idle' ? [top ? 0 : 1, top ? 1 : 0] : [0, 0]; L.gate = L.gate.map((g, i) => g + clamp(want[i] - g, -dt * 1.3, dt * 1.3));
-    if (L.state === 'closing') { L.t += dt; if (L.t > 1.1) { L.state = 'moving'; L.t = 0; motor = quiet(() => audio.play('lift_motor', { pos: cageGrp, loop: true, vol: 0.9 })); } }
+    const L = lift; let sp = 0; const top = L.at === 1; const want = L.state === 'idle' ? [top ? 0 : 1, top ? 1 : 0] : [0, 0]; L.gate = L.gate.map((g, i) => { const n = g + clamp(want[i] - g, -dt * 0.95, dt * 0.95); /* the gate runs in its rails with a rattle and lands with a clank */ if (n !== g && (g === 0 || g === 1)) quiet(() => audio.play('door_slide', { pos: cageGrp, vol: 0.5, rate: 0.85 })); if (n !== g && n === want[i]) quiet(() => audio.play(n ? 'door_metal_1' : 'door_metal_2', { pos: cageGrp, vol: n ? 0.35 : 0.6, rate: n ? 1.2 : 0.95 })); return n; });
+    if (L.state === 'closing') { L.t += dt; if (L.t > 1.25) { L.state = 'moving'; L.t = 0; motor = quiet(() => audio.play('lift_motor', { pos: cageGrp, loop: true, vol: 0.9 })); } }
     else if (L.state === 'moving') { const goal = L.to ? LIFT.y1 : LIFT.y0, way = Math.sign(goal - L.y) || 1, d = Math.abs(goal - L.y); let u = L.v * way; u = u < 0 ? Math.min(0.01, u + dt * 1.6) : Math.min(LIFT.speed, u + dt * 1.2, Math.sqrt(2 * 1.0 * d) + 0.04); L.v = u * way; sp = Math.abs(u); const dy = Math.min(d, u * dt) * way, ride = inCage(); L.y += dy; /* pressed again on the way: it slows, and goes back */ if (ride) { player.pos.y = L.y; player.vel.y = 0; }
       engine.shake(0.012 * Math.min(1, sp / 3)); if (d < 0.004) { L.y = goal; L.at = L.to; L.state = 'idle'; L.v = 0; quiet(() => motor?.stop?.(0.4)); quiet(() => audio.play('lift_stop', { pos: cageGrp })); engine.shake(0.1); if (ride) { quiet(() => audio.ambience(L.at ? 'earth_tower' : 'earth_dawn')); if (L.at) quiet(() => story.set('went.up')); } } }
-    cageGrp.position.y = L.y; cageGrp.updateMatrixWorld(true); [gS, gN].forEach((g, i) => { if (g) g.position.y = gy[i] + L.gate[i] * 1.25; }); gateCol.forEach((g, i) => { g.visible = L.gate[i] < 0.75; }); shaftLow.visible = !(L.at === 0 && L.gate[0] > 0.6 && L.state === 'idle'); shaftTop.visible = !(L.at === 1 && L.gate[1] > 0.6 && L.state === 'idle'); void travel; }
+    cageGrp.position.y = L.y; cageGrp.updateMatrixWorld(true); gates.set(L.y, L.gate); gateCol.forEach((g, i) => { g.visible = L.gate[i] < 0.75; }); shaftLow.visible = !(L.at === 0 && L.gate[0] > 0.75 && L.state === 'idle'); shaftTop.visible = !(L.at === 1 && L.gate[1] > 0.75 && L.state === 'idle'); void travel; }
   function findNode(set, name) { let r = null; set.root.traverse((o) => { if (!r && (o.userData.name === name || o.name === name)) r = o; }); return r; }
 
   // ---------------------------------------------------------------- join meshes by material, one shadow caster per zone
   room.join(); const small2 = new Set([...small.hall, ...small.suit]), zoneH = (o) => (o.userData.suit ? 'suit' : 'hall') + (small2.has(o) ? '-small' : ''), isGlow = (o) => /^emissive/.test(o.material.name);
   const notLift = (o) => { for (let u = o; u; u = u.parent) if (/^DYN_/.test(u.userData.name || u.name || '')) return false; return true; };
   const jHall = mergeTints(hall.root, { filter: notLift, zone: zoneH }), jExt = mergeTints(ext.root, { filter: notLift, zone: (o) => (/^emissive@FFF0D2~e=60/.test(o.material.name) ? 'flood' : isGlow(o) ? 'glow' : '') }), jPad = mergeTints(pad.root, { filter: notLift, zone: (o) => (isGlow(o) ? 'glow' : '') }), jRocket = mergeTints(rocket.root);
-  mergeTints(cageGrp, { filter: (o) => o !== floor && !cageCol.includes(o) && !gateCol.includes(o) && o !== panel && ![gS, gN].some((g) => g && (o === g || o.parent === g)) }); [gS, gN].forEach((g) => g && mergeTints(g)); mergeTints(kase);
+  mergeTints(cageGrp, { filter: (o) => o !== floor && !cageCol.includes(o) && !gateCol.includes(o) && o !== panel && !/^DYN_gate/.test(o.parent.userData.name || o.parent.name || '') }); mergeTints(kase);
   for (const q of ['hall', 'suit']) small[q] = small[q].filter((o) => o.visible).concat(jHall.filter((o) => o.userData.zone === q + '-small'));
   const meshesOf = (r, f = () => true) => { const l = []; r.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && !o.isInstancedMesh && (o.visible || o.castShadow) && notLift(o) && f(o) && !/^COL_/.test(o.userData.name || '')) l.push(o); }); return l.filter((o) => o.visible); };
   shadowProxies(scene, sun, { hall: { top: hall.root, meshes: meshesOf(hall.root, (o) => !o.userData.suit) }, suit: { top: hall.root, meshes: meshesOf(hall.root, (o) => o.userData.suit) }, ext: { top: ext.root, meshes: meshesOf(ext.root) }, pad: { top: pad.root, meshes: meshesOf(pad.root) }, rocket: { top: rocket.root, meshes: meshesOf(rocket.root) }, white: { top: room.root, meshes: meshesOf(room.root) }, work: { top: work.root, meshes: meshesOf(work.root) } }); void jExt; void jPad; void jRocket;
@@ -167,10 +171,10 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
   const rim = fence([[[-165, -374], [-165, -203]], [[-165, -177], [-165, 72], [264, 72]]], { mat: wire, every: 2, ground: lie }), gate = fence([[[-165, -203], [-165, -177]]], { mat: mats.getMat('metal_painted@D8D8D0~wear=.4'), railMat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 4.4, post: [0.14, 1.35, 0.14], rails: [[1.1, 0.13], [0.55, 0.06]], ground: lie });
   exterior.add(rim.group, gate.group); applyProbe(rim.group, pApron); applyProbe(gate.group, pApron);
   // the stairs in the tower are for the crew that built it: a chain and a board at the foot and at the top
-  const chains = fence([[[-24.95, -193.62], [-23.3, -193.62]], [[-24.95, -189.62], [-23.3, -189.62]]], { mat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 9, post: [0.05, 1.1, 0.05], rails: [[1.0, 0.03], [0.55, 0.03]], high: 1.4 }); exterior.add(chains.group); applyProbe(chains.group, pApron);
+  const chains = fence([[[-24.95, -193.62], [-23.3, -193.62]], [[-24.95, -189.62], [-23.3, -189.62]], [[-22.0, -189.02], [-19.0, -189.02]]], { mat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 9, post: [0.05, 1.1, 0.05], rails: [[1.0, 0.03], [0.55, 0.03]], high: 1.4 }); exterior.add(chains.group); applyProbe(chains.group, pApron);
   const ground = [...hall.colliders, ...ext.colliders, ...pad.colliders, ...rim.colliders, ...gate.colliders, ...chains.colliders, wallOfGlass], colliders = [...ground, ...rocket.colliders, ...room.colliders, ...work.colliders];
   // in the evening the arm ends in the air: the crew hangs a bar across it
-  const bar = fence([[[-5.3, -191.5], [-5.3, -188.5]]], { mat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 9, post: [0.05, 1.15, 0.05], rails: [[1.05, 0.06], [0.55, 0.04]], ground: () => 78, high: 2 }); bar.colliders.forEach((c) => { c.position.y = 79; c.updateMatrixWorld(true); }); exterior.add(bar.group); applyProbe(bar.group, pApron); bar.group.visible = false; let safe = null;
+  const bar = fence([[[-4.86, -190.72], [-4.86, -189.28]]], { mat: mats.getMat('metal_painted@B5432C~wear=.5'), step: 9, post: [0.05, 1.15, 0.05], rails: [[1.05, 0.06], [0.55, 0.04]], ground: () => 78, high: 2 }); bar.colliders.forEach((c) => { c.position.y = 79; c.updateMatrixWorld(true); }); exterior.add(bar.group); applyProbe(bar.group, pApron); bar.group.visible = false; let safe = null;
   progress(0.92);
 
   const HIGH_EV = [-1, 1.25], AIR = sky.fog(4.6), duskMaps = [], DUSK_EV = [-0.6, 2.3]; const inst = { scene, look, gravity: 9.81, sun, colliders, lift, startLift, room, suit, work, rocket: rocket.root,
@@ -181,13 +185,13 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
     },
     spawns: { default: { pos: M.spawn.pos, yaw: -0.5 }, arm: { pos: [-9.4, 78.05, -190], yaw: Math.PI / 2 }, lock: LOCK, return: { pos: M.return.pos, yaw: 0.72 } },
     async enter(from, o = {}) {
-      const back = o.spawn === 'return'; inst.back = back; player.surface = (p) => (p.y > 1 || (p.x < -15 && p.z < -184 && p.y > 0.05) ? 'metal' : 'concrete'); player.setColliders(back ? [...ground, ...bar.colliders] : colliders); safe = firmGround(ctx); if (o.spawn === 'arm' || o.spawn === 'lock') { Object.assign(lift, { at: 1, y: LIFT.y1, state: 'idle', gate: [0, 1] }); updateLift(0); } [floor, ...cageCol, ...gateCol, shaftLow, shaftTop, doorCol].forEach((m) => player.addDynamic(m)); if (!back) { player.pitch = 0.12; if (!ctx.test) ctx.ui.hint('Mouse to look, W A S D to walk, E to use or talk. M for the map. Tab reminds you where you were going', 12); }
+      const back = o.spawn === 'return'; inst.back = back; player.surface = (p) => (p.y > 1 || (p.x < -15 && p.z < -184 && p.y > 0.05) ? 'metal' : 'concrete'); player.setColliders(back ? [...ground, ...room.colliders, ...bar.colliders] : colliders); safe = firmGround(ctx); if (o.spawn === 'arm' || o.spawn === 'lock') { Object.assign(lift, { at: 1, y: LIFT.y1, state: 'idle', gate: [0, 1] }); updateLift(0); } [floor, ...cageCol, ...gateCol, shaftLow, shaftTop, doorCol].forEach((m) => player.addDynamic(m)); if (!back) { player.pitch = 0.12; if (!ctx.test) ctx.ui.hint('Mouse to look, W A S D to walk, E to use or talk. M for the map. Tab reminds you where you were going', 12); }
       const have = inst.have = () => !!flag('case.have') || !!flag('case.gone'); kase.visible = !back && !have(); if (back) { teoBox.position.set(...b(12.4, 12.0, 0.92)); teoBox.updateMatrixWorld(true); }
       interact.add(teoBox, { label: 'Talk to Teo Brandt', range: 3.2, through: true, onUse: () => story.talk('teo', folk.teo) });
       if (!back) interact.add(kase, { label: 'Pick up the sealed case', range: 2.8, through: true, enabled: () => kase.visible, onUse: () => story.talk('case') });
       interact.add(panel, { label: () => (lift.state === 'idle' ? lift.at ? 'Down to the pad' : 'Up to the crew arm' : lift.to ? 'Back down to the pad' : 'Back up to the crew arm'), range: 2.6, through: true, enabled: inCage, onUse: () => startLift(lift.state === 'idle' ? (lift.at ? 0 : 1) : lift.to ? 0 : 1) });
       interact.add(call0, { label: 'Call the lift', range: 2.4, through: true, enabled: () => lift.state === 'idle' && lift.at === 1, onUse: () => startLift(0) }); interact.add(call1, { label: 'Call the lift', range: 2.4, through: true, enabled: () => lift.state === 'idle' && lift.at === 0 && player.pos.y > 60, onUse: () => startLift(1) });
-      if (!back) { room.dynamic.forEach((m) => player.addDynamic(m)); room.enter(o.spawn); suit.enter(); closeout.enter(); work.dynamic.forEach((m) => player.addDynamic(m)); work.enter(); } else { suit.reset(); closeout.hide(); work.hide(); } swing.colliders.forEach((m) => player.addDynamic(m));
+      if (!back) { room.dynamic.forEach((m) => player.addDynamic(m)); room.enter(o.spawn); suit.enter(); closeout.enter(); work.dynamic.forEach((m) => player.addDynamic(m)); work.enter(); } else { suit.reset(); closeout.hide(); work.hide(); room.evening(); } swing.colliders.forEach((m) => player.addDynamic(m));
       const spot = (pos, size, label, fn) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...size), hidden()); m.position.set(...pos); scene.add(m); interact.add(m, { label, range: 2.6, through: true, onUse: fn }); };
       spot(b(3.9, 17.75, 0.55), [1, 0.5, 0.2], 'Read the plaque', () => ctx.ui.subtitle('Plaque', '19 November 1971. First landing, Mars. Whose? Ask at either desk.', 6));
       spot(b(1.6, 1.78, 1.12), [0.5, 0.22, 0.3], 'Take a coffee', () => { quiet(() => audio.play('pour', { pos: b(1.6, 1.78, 1.1) })); ctx.ui.subtitle('', 'Hot, bitter, free for crew. The next one is seven months away.', 5); });
@@ -196,18 +200,19 @@ export default { id: 'earth', async load(ctx, progress = () => {}) {
       const who = { teo: null, crew_01: 'crew_01', crew_02: 'crew_02', crew_03: 'padcrew', crew_04: 'liftman', ita: null, per: null }; Object.entries(folk).forEach(([k, f]) => { const node = k in who ? who[k] : 'passenger'; if (f?.root && node) interact.add(f.root, { label: 'Talk', range: 2.6, through: true, onUse: () => story.talk(node, f) }); });
       if (folk.citizen_06) quiet(() => folk.citizen_06.walkTo([b(7.4, 20.3, 0), b(-1, 21.0, 0), b(-11.6, 19.6, 0), b(-1, 21.0, 0)], { speed: 0.9, loop: true }));
       interact.zone({ min: [-19, -1, -22.5], max: [18.4, 12, 0] }, { onEnter: () => quiet(() => audio.ambience('earth_hall')) }); interact.zone({ min: [24, -1, -70], max: [31, 5, -16.6] }, { onEnter: () => quiet(() => audio.ambience('earth_dawn')) });
-      art.refresh(back); art.update(0, 0); await applyMood(back); rocket.root.visible = !back; rocketFx.visible = !back; bar.group.visible = back; frameSun(player.pos);
-      if (!back) { inst.ventSound = quiet(() => audio.play('lox_vent', { pos: b(-3, 188, 20), loop: true, vol: 0.8 })); quiet(() => audio.music?.('dawn')); } else { folk.teo?.root && quiet(() => folk.teo.place?.(b(12.4, 12.0, 0), 1.6)); quiet(() => { if (!flag('end.done')) { story.set('once.teo.counted'); story.cue({ who: 'Teo', text: 'Lark. Counted out, counted in.' }); } }); }
+      if (o.spawn === 'arm' || o.spawn === 'lock') quiet(() => audio.ambience('earth_tower'));
+      art.refresh(back); art.update(0, 0); await applyMood(back); rocket.root.visible = !back; rocketFx.visible = !back; bar.group.visible = back; sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true; frameSun(player.pos);
+      if (!back) { inst.ventSound = quiet(() => audio.play('lox_vent', { pos: b(-3, 188, 20), loop: true, vol: 0.8 })); quiet(() => audio.music?.('dawn')); } else { quiet(() => audio.music?.('home', 6, { vol: 0.7 })); folk.teo?.root && quiet(() => folk.teo.place?.(b(12.4, 12.0, 0), 1.6)); quiet(() => { if (!flag('end.done')) { story.set('once.teo.counted'); story.cue({ who: 'Teo', text: 'Lark. Counted out, counted in.' }); } }); }
     },
     update(dt, t) {
-      inst.t = t; const c = engine.camera; live.forEach((l) => l.update?.(dt, t, c)); updateLift(dt); inst.back ? (room.root.visible = false) : (room.update(dt, t), suit.update(dt), closeout.update(), work.update(dt, t, c)); swing.update(dt); kase.visible = !inst.back && !!inst.have && !inst.have(); safe?.(dt); wade(dt); frameSun(player.mode === 'none' || c.position.distanceTo(player.pos) > 4 ? c.position : player.pos);
-      const near = Math.hypot(player.pos.x - 27.5, player.pos.z + 16.1) < 2.6 && player.pos.y < 3; door.v += clamp((near ? 1 : 0) - door.v, -dt * 1.4, dt * 1.4); if (near && door.v < 0.05 && !door.rang) { door.rang = 1; quiet(() => audio.play('door_slide', { pos: doorCol.position.toArray() })); } if (!near) door.rang = 0; doors.forEach((d) => { if (d.o) d.o.position.x = d.x0 + (d.k ? 1 : -1) * 0.86 * ease(door.v); }); doorCol.visible = door.v < 0.6;
+      inst.t = t; const c = engine.camera; live.forEach((l) => l.update?.(dt, t, c)); updateLift(dt); inst.back ? room.dusk(dt, t) : (room.update(dt, t), suit.update(dt), closeout.update(), work.update(dt, t, c)); mirror.update(dt); swing.update(dt); kase.visible = !inst.back && !!inst.have && !inst.have(); safe?.(dt); wade(dt); frameSun(player.mode === 'none' || c.position.distanceTo(player.pos) > 4 ? c.position : player.pos); reshade(dt); fixtures.group.visible = player.pos.x > 14 && player.pos.z > -30;
+      const near = Math.hypot(player.pos.x - 27.5, player.pos.z + 16.1) < 2.6 && player.pos.y < 3; door.v += clamp((near ? 1 : 0) - door.v, -dt * 1.4, dt * 1.4); if (near && door.v < 0.05 && !door.rang) { door.rang = 1; quiet(() => audio.play('door_slide', { pos: doorCol.position.toArray() })); } if (!near && door.rang) { door.rang = 0; quiet(() => audio.play('door_slide', { pos: doorCol.position.toArray(), vol: 0.6, rate: 0.94 })); } doors.forEach((d) => { if (d.o) d.o.position.x = d.x0 + (d.k ? 1 : -1) * 0.86 * ease(door.v); }); doorCol.visible = door.v < 0.6;
       const f = (Math.sin(t * 2.1) > 0.2 ? 1 : 0.04) * 14; beacons.forEach(({ m, i }) => { m.material.emissiveIntensity = i === 4 ? 14 - f : f; });
       const p = c.position, inside = p.z > -22.4 && p.z < 0.5 && p.x > -18.5 && p.x < 30.8 && p.y < 12; exteriorCull(p, inside); engine.look.ao = p.y > 20 ? 0 : 1; if (!inst.back) { engine.look.auto = p.y > 20 ? HIGH_EV : look.auto; if (engine.look.fog) engine.look.fog = p.y > 20 ? AIR : look.fog; } ghosts.object3D.visible = inside && p.x < 18.3; // the AO pass draws bands on ground 100 m below
       engine.look.shafts && (engine.look.shafts.density += ((inside ? 0.0014 : 0.0008) - engine.look.shafts.density) * Math.min(1, dt * 2));
     },
     exit() { quiet(() => inst.ventSound?.stop?.(1)); quiet(() => work.exit()); quiet(() => motor?.stop?.(0.2)); Object.values(folk).forEach((p) => quiet(() => p.dispose?.())); },
-    dispose() { room.dispose(); suit.dispose(); swing.dispose(); fixtures.dispose(); work.dispose(); sets.forEach((s) => s.dispose()); [pApron, pTop, pHall, pSuit, pPane, ...pools, ...duskMaps].forEach((p) => p.dispose()); live.forEach((l) => quiet(() => l.dispose?.())); scrub?.dispose(); ghosts.dispose(); quiet(() => sky.dispose()); sun.shadow.map?.dispose(); },
+    dispose() { room.dispose(); hung.dispose(); mirror.dispose(); suit.dispose(); swing.dispose(); fixtures.dispose(); work.dispose(); sets.forEach((s) => s.dispose()); [pApron, pTop, pHall, pSuit, pPane, ...pools, ...duskMaps].forEach((p) => p.dispose()); live.forEach((l) => quiet(() => l.dispose?.())); scrub?.dispose(); ghosts.dispose(); quiet(() => sky.dispose()); sun.shadow.map?.dispose(); },
   };
   // into the sea as far as the waist, slower with every step; after that a suit that keeps air in also keeps you up
   let wet = 0; const dry = new THREE.Vector3(); function wade() {

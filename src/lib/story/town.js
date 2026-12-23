@@ -3,7 +3,7 @@ import { iceLeft, ICE_NEED } from './matters.js';
 const turn = (t, k, list) => { const n = t.flag(k) || 0; t.set(k, n + 1); return t.say(list[n % list.length]); };
 
 export const nadya = { who: 'Nadya', bye: 'Go. It will still be dripping when you come back.', back: 'Yes. The ice.', async run(t) {
-  const left = iceLeft(t.flags), given = t.flag('ice.given') || 0;
+  const left = iceLeft(t.flags), given = t.flag('ice.given') || 0, out = t.flag('ice.at')?.drill === 'set';
   if (!t.flag('met.nadya')) {
     await t.lines('Orlova, water works. That is the fountain. You may need to look twice.', given ? 'It was worse. Somebody put ice in my hatch this week and did not sign for it. That was you?' : 'She loses eleven litres a day. Into the air, into coats, into children.');
     t.set('met.nadya'); t.set('ice.known');
@@ -12,9 +12,9 @@ export const nadya = { who: 'Nadya', bye: 'Go. It will still be dripping when yo
     for (let n = 0; n < 4; n++) {
       const a = await t.ask({ why: !asked.why && 'Why not fill it from the tap?', how: !asked.how && 'What do you need?', yes: 'I have a suit. I will get you some.', no: 'Not today.' }); asked[a] = true;
       if (a === 'why') await t.lines('Drinking water is for drinking. That is the first rule on the wall, and I painted the wall.', 'The fountain gets ice from outside, or she gets nothing.');
-      if (a === 'how') await t.lines(`${Math.round(left)} kilos. Two good cores. The drill is on Anton's rover, it is always on the rover.`, 'Round Core hole 17 there is ice under the dust. Walk with the drill in your hands and it smells the water. When the number stops climbing, stand still.', 'What you get goes into the hatch beside the big gate. My side does the rest.');
+      if (a === 'how') await t.lines(`${Math.round(left)} kilos. Two good cores. ${out ? 'And you have had the drill out already, I hear. Good.' : 'The drill is on Anton\'s rover, it is always on the rover.'}`, 'Round Core hole 17 there is ice under the dust. Walk with the drill in your hands and it smells the water. When the number stops climbing, stand still.', 'What you get goes into the hatch beside the big gate. My side does the rest.');
       if (a === 'yes') { t.set('ice.promised'); return t.lines('So. The drill does not like to be pushed. Lean on her, and when she growls, let her breathe.', asked.how ? 'And do not hug the core. It smokes, but it is very cold.' : 'Core hole 17, it is on your map. The hatch for the ice is beside the big gate.'); }
-      if (a === 'no') return t.say('No. Everybody has a day. If you change your mind, the drill is on the rover.');
+      if (a === 'no') return t.say('No. Everybody has a day. If you change your mind, the drill is ' + (out ? 'where you left it.' : 'on the rover.'));
     }
     return;
   }

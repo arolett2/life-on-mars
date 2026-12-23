@@ -101,15 +101,4 @@ export function createHelmet(own, probe) {
   if (probe) applyProbe(g, probe, 1); g.visible = false; return g;
 }
 
-// The edge of the helmet as you see it from inside: a soft seal and a sliver of shell, hung on the camera, a moment behind the head when you turn.
-export function createRim(ctx, scene, probe) {
-  const N = 72, prof = [[0.0, -0.02], [0.012, -0.012], [0.02, 0.0], [0.026, 0.012], [0.12, 0.03]], P = [], I = [], U = [], g = new THREE.BufferGeometry(), z = -0.17, hw = 1.335, hh = 0.765, e = 2 / 3.1, pw = (v) => Math.sign(v) * Math.abs(v) ** e;
-  for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2, c = pw(Math.cos(a)), s = pw(Math.sin(a)); prof.forEach(([o, d], j) => { P.push(c * (hw * -z + o), s * (hh * -z + o) + 0.0015, z + d); U.push(i / 6, j / 4); }); }
-  const M = prof.length; for (let i = 0; i < N; i++) for (let j = 0; j < M - 1; j++) { const a = i * M + j, b = a + M; I.push(a, a + 1, b, b, a + 1, b + 1); }
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x0a0b0d, roughness: 0.9, side: THREE.DoubleSide })), last = new THREE.Quaternion(), d = new THREE.Quaternion(), off = V(0, 0, 0), t = V(0, 0, 0); m.frustumCulled = false; m.receiveShadow = true; m.visible = false; m.name = 'own_rim'; scene.add(m); if (probe) applyProbe(m, probe, 0.4);
-  return { mesh: m, update(lid, cam, dt, fov = 68) {
-    m.visible = lid > 0.02; if (!m.visible) return; d.copy(last).invert().multiply(cam.quaternion); last.copy(cam.quaternion); const v = dt > 0 ? 1 / dt : 0; t.set(clamp(-d.y * v * 0.0022, -0.006, 0.006), clamp(d.x * v * 0.0022, -0.005, 0.005) + (1 - lid) * 0.16, 0); off.lerp(t, 1 - Math.exp(-dt * 9));
-    const k = Math.tan(fov * Math.PI / 360) / Math.tan(34 * Math.PI / 180), w = k * cam.aspect / 1.7778; m.scale.set(w, k, 1); m.quaternion.copy(cam.quaternion); m.position.copy(off).applyQuaternion(cam.quaternion).add(cam.position); m.updateMatrixWorld(true);
-  }, dispose() { m.removeFromParent(); g.dispose(); m.material.dispose(); } };
-}
+export { createRim } from './helmetrim.js';

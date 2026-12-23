@@ -2,12 +2,14 @@
 // Before audio.unlock() (the start click) loops, ambience, music and space are remembered and begin at unlock; one-shots are dropped.
 //
 // HOW TO CALL
-//   audio.play(id, {pos, vol=1, loop, rate=1, delay=0, fade=0, wet, bus}) -> handle {stop(fade=.1), setVolume(v, t=.05), setPos(p), setRate(r, t), playing, ended:Promise}
+//   audio.play(id, {pos, vol=1, loop, rate=1, delay=0, fade=0, wet, bus, dur}) -> handle {stop(fade=.1), setVolume(v, t=.05), setPos(p), setRate(r, t), playing, ended:Promise}
 //       pos: [x,y,z] | Vector3 | Object3D (then it follows the object). No pos = in your head / stereo. Looping ids loop by themselves. 'switch' = random variation, 'switch_3' = that one.
+//       A looping id runs until its handle is stopped or the scene ends. For a moment of it give dur (seconds, then it fades), or loop: false (once round).
 //   audio.engine(id) -> {set({level 0..1, rate 0..1, pos}), stop(fade=.6)}   ids: rover launch buffet reentry retro wind dust lift vent fan pump (or any looping id)
-//   audio.ambience(bed|null, fade=2.5)   audio.music(cue|null, fade=4, {loop:false})   audio.space(id)   (a bed also sets its own space; call space() after to override)
+//   audio.ambience(bed|null, fade=2.5)   audio.music(cue|null, fade=4, {loop:false})   audio.musicLevel(0..1, seconds) for the piece now playing   audio.space(id)   (a bed also sets its own space; call space() after to override)
 //   audio.footstep(surface, inSuit, strength 0..1.3)   audio.setMuffle(0..1, seconds)  0 = in air, about 0.6 = helmet closed in air, 1 = Mars outside / vacuum
 //   audio.suit(on)  breathing, fan, regulator. Automatic from footsteps(inSuit) unless you call it.  audio.exert(0..1)  audio.stress(0..1) (heartbeat, faster breath)
+//   audio.airlock(inward)  the door, then the pump, heard across a change of place: from dull to clear on the way in, from clear to dull on the way out
 //   audio.radio(text, {mode:'radio'|'pa'|'near'|'tape', vol, squelch:true}) -> handle   no speech, by design: subtitles carry the words. 'radio' gives the click of the set as a line arrives, the other modes are silent
 //   audio.preload([ids or bed, engine, 'music_x']) -> Promise   audio.duck(amount 0..1, seconds)   audio.pause(bool)   audio.setVolume(bus, 0..1)  bus: master sfx ambience music voice   audio.volumes
 //   audio.stopAll(fade)  ends every loop, engine and voice, and the automatic suit sounds (not music, not the ambience bed). Call it, or stop your handles, in scene.exit().
@@ -15,14 +17,14 @@
 //   launch_rumble, launch_crackle and rattle follow a built-in launch arc from the moment launch_rumble is set to 0.95 or more (lift-off): see ARCS in audio/beds.js. play(id, {arc:false}) opts out.
 //
 // SOUND IDS ((n) = variations, * = loops)
-//   suit      breath_in(5) breath_out(5) breath_hard_in(4) breath_hard_out(4) regulator(3) suit_fan* heartbeat(2) servo(4) cloth(6) suit_thud(5) helmet_seal suit_pressurise visor_tick(6)
+//   suit      breath_in(5) breath_out(5) breath_hard_in(4) breath_hard_out(4) regulator(3) suit_fan* heartbeat(2) servo(4) servo_run* cloth(6) suit_thud(5) helmet_seal suit_pressurise visor_tick(6)
 //   steps     step_concrete step_terrazzo step_metal step_wood step_carpet step_sand step_rock step_gravel (5 each) land(3)     surfaces for footstep(): concrete terrazzo metal wood carpet sand rock gravel
 //   mars      wind_mars* wind_gust(3) dust_visor* rover_motor* rover_gravel* rover_suspension(5) rover_start rover_stop rover_door
 //   ship      cabin_air* fan* pump* relay(5) switch(8 kinds: switch_1 toggle, 2 heavy toggle, 3 push button, 4 rocker, 5 rotary, 6 guarded cover, 7 breaker, 8 key) click(2) alarm_master* alarm_caution* hatch_open hatch_close
 //             count_beep count_zero launch_ignition launch_rumble* launch_crackle* maxq_buffet* stage_bang(2) engine_cutoff rcs(4) hull_creak(5) rattle* reentry_roar* parachute retro_burn* touchdown seatbelt lever
 //   earth     birds* insects* sea* wind_earth* floodlight* lift_motor* lift_start lift_stop lox_vent* lox_burst(2) pa_chime
 //   city      cavern_air* vent* tram_far(2) tram_bell neon* drip(6) door_metal(2: open, close) door_wood(2: open, close) door_slide roller_door airlock_cycle(9 s) airlock_door(2: unseal, seal)
-//             tool_ratchet(2) tool_hammer(4) tool_grinder tool_drill tool_drop(2) glass(6) pour archive_hush* clock* piano_key(2: the A flat, a low D) paper(4) case_latch(2) case_open seal_break item_pickup kettle* fridge*
+//             tool_ratchet(2) tool_hammer(4) tool_grinder tool_drill tool_drop(2) glass(6) pour water_run* archive_hush* clock* piano_key(2: the A flat, a low D) paper(4) case_latch(2) case_open seal_break item_pickup kettle* fridge*
 //   radio     squelch_in(3) squelch_out(3) radio_static* tape_start tape_stop tape_hiss*
 //   ui        ui_tick ui_objective ui_choice
 //   music     dawn ascent transit mars city home      (also music_dawn ...)
@@ -31,9 +33,11 @@
 import MAN from './audio/manifest.js';
 import { BEDS, ENGINES, SPACES, ALIASES, ARCS, CONDUCT } from './audio/beds.js';
 import { makeIR } from './audio/reverb.js';
+import { LEVEL, LEVEL_STEP } from './audio/level.js';
 
 const BASE = new URL('../../assets/audio/', import.meta.url).href;
 const MARGIN = 0.12; // seconds of wrapped audio before and after each loop: hides the mp3 encoder delay, so seams are exact
+const TWIN = 0.87; // manifest twin: a loop with gusts or waves in it runs as two copies, the second this much slower, so that the same gust does not come back on the dot
 const MAX_VOICES = 44, DUCKED = ['sfx', 'ambience', 'music'];
 const warned = new Set();
 const warn = (k, m) => { if (!warned.has(k)) { warned.add(k); console.warn('[audio] ' + m); } };
@@ -46,17 +50,16 @@ function resolve(id) { // -> {key, n} or null
   if (typeof id !== 'string') return null;
   if (MAN[id]) return { key: id, n: 0 };
   const m = id.match(/^(.*?)_?(\d+)$/); if (m && MAN[m[1]]) return { key: m[1], n: Math.min(+m[2], MAN[m[1]].n || 1) };
-  if (ALIASES[id] && MAN[ALIASES[id]]) return { key: ALIASES[id], n: 0 };
-  return null;
+  return ALIASES[id] ? resolve(ALIASES[id]) : null;
 }
 
 class Handle {
   constructor(a, id) { this.a = a; this.id = id; this.playing = false; this.dead = false; this.src = null; this.vol = 1; this.follow = null; this.ended = new Promise((r) => { this._done = r; }); }
   stop(fade = 0.1) { if (this.dead) return; this.dead = true; this.a._guard(() => {
     const c = this.a.ac; if (!this.src || !c) return this._end(); const t = c.currentTime, f = Math.max(0.015, num(fade, 0.1));
-    this.gain.gain.cancelScheduledValues(t); this.gain.gain.setTargetAtTime(0, t, f / 4); try { this.src.stop(t + f * 1.6); } catch { this._end(); } }); }
+    this.gain.gain.cancelScheduledValues(t); this.gain.gain.setTargetAtTime(0, t, f / 4); this.twin?.stop(t + f * 1.6); try { this.src.stop(t + f * 1.6); } catch { this._end(); } }); }
   setVolume(v, t = 0.05) { this.vol = cl(v, 0, 8); if (this.id === 'launch_rumble' && this.vol >= 0.95 && this.a.ac && !this.a.liftoff) this.a.liftoff = { at: this.a.ac.currentTime, h: this }; if (this.gain && !this.dead) this.gain.gain.setTargetAtTime(this.base * this.vol, this.a.ac.currentTime, Math.max(0.005, num(t, 0.05) / 3)); return this; }
-  setRate(r, t = 0.05) { this.rate = cl(r, 0.05, 8); if (this.src && !this.dead) this.src.playbackRate.setTargetAtTime(this.rate * this.jit, this.a.ac.currentTime, Math.max(0.005, num(t, 0.05) / 3)); return this; }
+  setRate(r, t = 0.05) { this.rate = cl(r, 0.05, 8); if (this.src && !this.dead) { const c = this.a.ac.currentTime, k = Math.max(0.005, num(t, 0.05) / 3); this.src.playbackRate.setTargetAtTime(this.rate * this.jit, c, k); this.twin?.playbackRate.setTargetAtTime(this.rate * this.jit * TWIN, c, k); } return this; }
   setPos(p) { this.follow = p && p.isObject3D ? p : null; this._pos(xyz(p)); return this; }
   setFilter(f) { if (this.lp) this.lp.frequency.setTargetAtTime(cl(f, 40, 20000), this.a.ac.currentTime, 0.06); return this; }
   _pos(q) { if (q && this.pan) { const c = this.a.ac, t = c.currentTime; ['positionX', 'positionY', 'positionZ'].forEach((k, i) => this.pan[k].setTargetAtTime(q[i], t, 0.02)); this.at = q; } }
@@ -95,7 +98,7 @@ class Audio {
   _voiceFX() { // band-limited radio chain: high-pass 330, presence, saturation, low-pass 3.1k
     const ac = this.ac, hp = ac.createBiquadFilter(), pk = ac.createBiquadFilter(), lp = ac.createBiquadFilter(), lp2 = ac.createBiquadFilter(), ws = ac.createWaveShaper(), cp = ac.createDynamicsCompressor();
     hp.type = 'highpass'; hp.frequency.value = 330; hp.Q.value = 0.9; pk.type = 'peaking'; pk.frequency.value = 1700; pk.gain.value = 6; pk.Q.value = 0.8; lp.type = lp2.type = 'lowpass'; lp.frequency.value = 3000; lp2.frequency.value = 3300; lp.Q.value = 1;
-    const cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cv[i] = Math.tanh(3.2 * x + 0.15) * 0.62 - 0.09; } ws.curve = cv; ws.oversample = '2x'; cp.threshold.value = -24; cp.ratio.value = 6; cp.release.value = 0.12;
+    const cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cv[i] = (Math.tanh(3.2 * x + 0.15) - Math.tanh(0.15)) * 0.62; } ws.curve = cv; ws.oversample = '2x'; cp.threshold.value = -24; cp.ratio.value = 6; cp.release.value = 0.12;
     hp.connect(pk); pk.connect(cp); cp.connect(ws); ws.connect(lp); lp.connect(lp2); lp2.connect(this.bus.voice); this.radioIn = hp;
   }
 
@@ -117,7 +120,7 @@ class Audio {
     if (!this.ac) { if (loop) this.pending.push(() => { if (!h.dead) this._play(h, id, { ...o, vol: h.vol, rate: h.rate, pos: h.follow || h.at }); }); else { h.dead = true; h._done(); } return; }
     if (!loop && (this.paused || this.ac.state === 'suspended')) { h.dead = true; h._done(); return; }
     let n = r.n; if (d.n && !n) { do n = 1 + Math.floor(Math.random() * d.n); while (n === d.last && d.n > 1); d.last = n; }
-    const t0 = this.ac.currentTime; h.loop = loop; h.jit = !loop && d.jit ? 1 + rnd(-d.jit, d.jit) : 1; h.base = d.vol;
+    const t0 = this.ac.currentTime; h.loop = loop; h.n = n; h.jit = !loop && d.jit ? 1 + rnd(-d.jit, d.jit) : 1; h.base = d.vol;
     this._load(d.n ? `${r.key}_${n}` : r.key).then((buf) => this._guard(() => {
       if (!buf || h.dead) { h.dead = true; h._done(); return; } if (!loop && this.ac.currentTime - t0 > 1.5 && buf.duration < 2.5 && !o.late) { h.dead = true; h._done(); return; } // arrived too late to mean anything
       this._start(h, buf, d, o, o.delay ? Math.max(0, o.delay - (this.ac.currentTime - t0)) : 0);
@@ -125,11 +128,13 @@ class Audio {
   }
   _start(h, buf, d, o, delay = 0) {
     let live = 0; for (const v of this.voices) if (!v.dead) live++; if (live >= MAX_VOICES) this._steal();
-    const ac = this.ac, s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + delay, target = h.base * h.vol, fade = num(o.fade, 0); s.buffer = buf; s.playbackRate.value = h.rate * h.jit; h.nodes = [s, g];
-    let head = s; if (o.filter) { h.lp = ac.createBiquadFilter(); h.lp.type = 'lowpass'; h.lp.frequency.value = o.filter; h.lp.Q.value = 0.5; s.connect(h.lp); head = h.lp; h.nodes.push(h.lp); }
+    const ac = this.ac, s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + delay, target = h.base * h.vol, fade = num(o.fade, 0); s.buffer = buf; s.playbackRate.value = h.rate * h.jit; h.nodes = [s, g]; const skip = [].concat(d.skip || 0)[(h.n || 1) - 1] || 0;
+    let head = s, two = null; if (h.loop && d.twin) { two = h.twin = ac.createBufferSource(); two.buffer = buf; two.playbackRate.value = h.rate * h.jit * TWIN; head = ac.createGain(); head.gain.value = Math.SQRT1_2; s.connect(head); two.connect(head); h.nodes.push(two, head); }
+    if (o.filter) { h.lp = ac.createBiquadFilter(); h.lp.type = 'lowpass'; h.lp.frequency.value = o.filter; h.lp.Q.value = 0.5; if (o.sweep) h.lp.frequency.setTargetAtTime(o.sweep[0], t + 0.8, o.sweep[1]); head.connect(h.lp); head = h.lp; h.nodes.push(h.lp); }
     head.connect(g); let post = g; const arc = o.arc !== false && h.loop && ARCS[h.key]; if (arc) { h.arc = { d: arc, g: ac.createGain(), f: ac.createBiquadFilter() }; h.arc.f.type = 'lowpass'; h.arc.f.Q.value = 0.4; g.connect(h.arc.f); h.arc.f.connect(h.arc.g); post = h.arc.g; h.nodes.push(h.arc.f, h.arc.g); h.arc.t0 = ac.currentTime; this._arc(h, true); }
-    if (h.loop) { s.loop = true; if (d.loop) { s.loopStart = MARGIN; s.loopEnd = Math.min(MARGIN + d.loop, buf.duration); } }
-    if (fade > 0) { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(target, t + fade); } else g.gain.value = target;
+    if (h.loop) for (const x of two ? [s, two] : [s]) { x.loop = true; if (d.loop) { x.loopStart = MARGIN; x.loopEnd = Math.min(MARGIN + d.loop, buf.duration); } }
+    g.gain.value = target; if (fade > 0) { const q = ac.createGain(); q.gain.setValueAtTime(0, t); q.gain.linearRampToValueAtTime(1, t + fade); post.connect(q); post = q; h.nodes.push(q); } // on a gain of its own: setVolume, called on every frame, must not hold the fade up
+    if (o.curve && !h.loop) { const c = ac.createGain(), v = Float32Array.from(o.curve, (x) => 10 ** (x / 20)); c.gain.setValueCurveAtTime(v, t, (v.length - 1) * LEVEL_STEP); post.connect(c); post = c; h.nodes.push(c); } // no value of its own before the curve: now and then that kept the curve from ever starting
     const bus = this.bus[o.bus || d.bus || 'sfx'] || this.bus.sfx; let out = post;
     if (h.follow) h.at = xyz(h.follow);
     if (h.at) { const p = (h.pan = ac.createPanner()); let near = 0; for (const v of this.voices) if (v.pan?.panningModel === 'HRTF') near++; p.panningModel = near < 14 ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = num(o.ref, d.ref || 2); p.rolloffFactor = num(o.rolloff, 1.15); p.maxDistance = 400;
@@ -137,7 +142,9 @@ class Audio {
     out.connect(o.dest || bus);
     const wet = num(o.wet, d.wet ?? (h.at ? 0.35 : 0)); if (wet > 0 && (d.bus || 'sfx') !== 'body' && !o.dest) { const w = ac.createGain(); // far sounds keep more of their reverb than their direct level
       w.gain.value = wet; if (h.at) { const dist = Math.hypot(h.at[0] - this.lpos[0], h.at[1] - this.lpos[1], h.at[2] - this.lpos[2]), rf = num(o.ref, d.ref || 2); w.gain.value = wet * Math.pow(rf / Math.max(rf, dist), 0.55); } post.connect(w); w.connect(this.send); h.nodes.push(w); }
-    h.src = s; h.gain = g; h.playing = true; h.born = ac.currentTime; this.voices.add(h); s.onended = () => h._end(); const off = num(o.offset, h.loop && d.loop ? MARGIN + Math.random() * d.loop : 0); s.start(t, off);
+    h.src = s; h.gain = g; h.playing = true; h.born = ac.currentTime; this.voices.add(h); s.onended = () => h._end(); const any = () => MARGIN + Math.random() * d.loop, once = d.loop && !h.loop, off = num(o.offset, h.loop && d.loop ? any() : once ? MARGIN + skip : skip);
+    if (once) s.start(t, off, d.loop - skip); else s.start(t, off); two?.start(t, any()); // a loop asked for once ends where it would begin again
+    const len = o.dur ?? (once ? (d.loop - skip) / s.playbackRate.value - 0.06 : 0); if (len > 0) { const q = Math.min(0.12, len / 8); g.gain.setTargetAtTime(0, t + len, once && !o.dur ? 0.012 : q); if (o.dur) { s.stop(t + len + q * 7); two?.stop(t + len + q * 7); } }
   }
   _arc(h, now) { // breakpoint curves [seconds, gain, low-pass Hz]; before lift-off the first pair swells from ignition
     const c = this.ac.currentTime, L = this.liftoff && !this.liftoff.h.dead ? c - this.liftoff.at : -1, P = L >= 0 ? h.arc.d.flight : h.arc.d.pad, x = L >= 0 ? L : c - h.arc.t0; let i = 0; while (i < P.length - 2 && x > P[i + 1][0]) i++;
@@ -147,6 +154,9 @@ class Audio {
   _suitEnd() { this.S.on = false; this.S.load = 0; this._suitOff(); }
   _steal() { let best = null, score = 1e9; for (const v of this.voices) { if (v.loop || v.dead) continue; const s = v.base * v.vol * (v.at ? 1 / (1 + Math.hypot(v.at[0] - this.lpos[0], v.at[2] - this.lpos[2]) / 4) : 1) - (this.ac.currentTime - v.born) * 0.05; if (s < score) { score = s; best = v; } } best?.stop(0.03); }
   stopAll(fade = 0.5) { this._guard(() => { this.pending = []; this.engines.forEach((e) => e.stop(fade)); [...this.voices].forEach((v) => { if (!v.keep) v.stop(fade); }); this.voice_?.stop(); if (this.S.auto && this.S.on) this._suitEnd(); }); }
+
+  airlock(inward = true) { this._guard(() => { const o = { bus: 'body', wet: 0, late: true }; // carried through the metal and the suit, so the thin air outside does not muffle it twice
+    for (const h of [this.play(inward ? 'airlock_door_1' : 'airlock_door_2', { ...o, vol: 0.55, filter: inward ? 700 : 9000, sweep: [inward ? 6000 : 700, 1.2] }), this.play('airlock_cycle', { ...o, vol: 0.45, delay: 1.1, filter: inward ? 380 : 9000, sweep: [inward ? 11000 : 260, 1.6], dur: 6 })]) h.keep = true; }); }
 
   // ---- engines ------------------------------------------------------------------------------------------------------
   engine(id, o) {
@@ -175,8 +185,9 @@ class Audio {
   music(id, fade = 4, o = {}) { this._guard(() => {
     if (!this.ac) { this.want.music = [id, fade, o]; return; } const k = id && (MAN['music_' + id] ? 'music_' + id : MAN[id] ? id : null); if (id && !k) { warn('mus' + id, `unknown music "${id}"`); return; }
     if (this.cue && this.cue.id === k && !this.cue.dead) return; const old = this.cue; this.cue = null; if (old) { old.stop(fade); old.ended.then(() => { if (this.cue?.id !== old.id) this.buffers.delete(old.id); }); } if (!k) return;
-    const h = (this.cue = this.play(k, { loop: !!o.loop, vol: num(o.vol, 1), fade: old ? fade : Math.min(fade, 1.5), late: true })); h.keep = true; h.ended.then(() => { if (this.cue === h) { this.cue = null; this.buffers.delete(k); } });
+    const h = (this.cue = this.play(k, { loop: !!o.loop, vol: num(o.vol, 1), fade: old ? fade : Math.min(fade, 1.5), late: true, curve: LEVEL[k] })); h.keep = true; h.ended.then(() => { if (this.cue === h) { this.cue = null; this.buffers.delete(k); } });
   }); return this; }
+  musicLevel(v = 1, sec = 3) { this._guard(() => { if (this.cue && !this.cue.dead) this.cue.setVolume(v, sec); }); return this; }
   space(id) { this._guard(() => {
     if (id && !(id in SPACES)) { warn('sp' + id, `unknown space "${id}"`); return; } id = id || 'none'; if (!this.ac) { this.want.space = id; return; } if (this.spaceId === id) return; this.spaceId = id; const ac = this.ac, t = ac.currentTime;
     if (this.rev) { const r = this.rev; r.in.gain.setTargetAtTime(0, t, 0.05); r.out.gain.setTargetAtTime(0, t + 0.2, 0.5); setTimeout(() => { r.in.disconnect(); r.c.disconnect(); r.out.disconnect(); }, 5000); this.rev = null; }
@@ -201,7 +212,8 @@ class Audio {
   exert(x) { this.S.exert = cl(x); } stress(x) { this.S.stress = cl(x); }
   _body(dt) { const S = this.S; S.load = Math.max(0, S.load - dt * 0.028); const e = Math.min(1, Math.max(S.exert, S.load, S.stress * 0.8));
     if (S.on) { S.t -= dt; if (S.t <= 0) { const period = 4.6 - 2.9 * e, inn = S.phase === 0, hard = e > 0.5; S.t = period * (inn ? 0.42 : 0.58) * rnd(0.93, 1.07); S.phase ^= 1;
-      this.play((hard ? 'breath_hard_' : 'breath_') + (inn ? 'in' : 'out'), { vol: 0.55 + 0.6 * e, rate: 0.94 + 0.16 * e }); if (inn) this.play('regulator', { vol: 0.5 + 0.5 * e, delay: 0.06 }); } }
+      const deep = inn && e < 0.4 && Math.random() < 0.09; if (inn) S.deep = deep; if (S.deep) S.t *= 1.35; // now and then a long one, and no two the same: level, pitch, colour
+      this.play((hard ? 'breath_hard_' : 'breath_') + (inn ? 'in' : 'out'), { vol: (0.55 + 0.6 * e) * 10 ** (rnd(-1.4, 1.4) / 20) * (S.deep ? 1.15 : 1), rate: (0.94 + 0.16 * e) * rnd(0.92, 1.08) * (S.deep ? 0.84 : 1), filter: 3000 * 3 ** Math.random() }); if (inn && Math.random() < 0.82) this.play('regulator', { vol: (0.5 + 0.5 * e) * rnd(0.75, 1.15), delay: rnd(0.03, 0.12), rate: rnd(0.92, 1.08) }); } }
     if (S.stress > 0.25) { S.beat -= dt; if (S.beat <= 0) { S.beat = 60 / (72 + 70 * S.stress); this.play('heartbeat', { vol: 1.2 * (S.stress - 0.15) }); } } }
   setMuffle(m = 0, sec = 0.4) { this._guard(() => { this.muffle = m = cl(m); if (!this.ac) return; const t = this.ac.currentTime, f = 20000 * Math.pow(0.055, m), k = Math.max(0.001, num(sec, 0.4) / 3); this.lp1.frequency.setTargetAtTime(f, t, k); this.lp2.frequency.setTargetAtTime(Math.min(20000, f * 2.5), t, k); this.hp.frequency.setTargetAtTime(10 + 100 * m * m, t, k); this.world.gain.setTargetAtTime(1 - 0.4 * m, t, k); }); }
 

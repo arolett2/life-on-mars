@@ -29,6 +29,8 @@ export function createTown(ctx, { folk, pav, nadya, rooms = {} }) {
       for (const p of folk) if (p !== pav && p !== nadya) add(p, { label: 'Say hello', onUse: () => word(p) });
       if (nadya) add(nadya, { label: 'Talk to Nadya Orlova', onUse: async () => { turn(nadya); await story.talk('nadya', nadya); if (ctx.instance?.town === T) back(nadya); } });
       for (const i of interact.items) if (i.label === 'Talk') i.label = 'Say hello';
+      for (const k of ['lida', 'vera', 'anton']) { const p = people[k], i = p && interact.items.find((x) => x.object === p.root); if (!i || i.faces) continue; const was = i.onUse; i.faces = true; // spoken to from behind, they turn round, and turn back afterwards
+        i.onUse = async (...x) => { const d = toward(p) - (p.home?.yaw ?? 0), far = !seated(p) && p.home && Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) > 0.9; if (far) p.face?.(toward(p)); await was?.(...x); if (far && ctx.instance?.town === T) p.face?.(p.home.yaw); }; }
     },
     // Called by the scene every frame; looks round four times a second.
     update(dt) {

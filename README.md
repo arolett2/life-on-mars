@@ -18,7 +18,7 @@ then open http://localhost:8000. A fairly recent computer with a real graphics c
 
 - How it is built: [ARCHITECTURE.md](ARCHITECTURE.md).
 - What launch footage was measured, and what it changed: [docs/LAUNCH_MEASURED.md](docs/LAUNCH_MEASURED.md).
-- Checks (Playwright and Chromium, see `tools/browser.mjs`): `tools/route.mjs` plays a part of the trip, `tools/realkeys.mjs` uses real key presses, `tools/freedom.mjs` tries to get stuck, `tools/motion.mjs` films a stretch and finds flicker and jumps, `tools/mapcheck.mjs` checks the maps.
+- Checks (they need `playwright-core` and its Chromium in a folder `dev` beside this one, or wherever `LOM_DEV` points): `tools/route.mjs` plays a part of the trip, `tools/realkeys.mjs` uses real key presses, `tools/freedom.mjs` tries to get stuck, `tools/motion.mjs` films a stretch and finds flicker and jumps, `tools/mapcheck.mjs` checks the maps.
 - Release build: `tools/dist.sh <folder>`.
 
 ## Credits

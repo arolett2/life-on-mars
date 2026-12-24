@@ -10,7 +10,7 @@ export function createTown(ctx, { folk, pav, nadya, rooms = {} }) {
   for (const r of Object.values(rooms)) for (const k in r.named || {}) people[k] = r.named[k]; if (pav) people.pavlenko = pav; if (nadya) people.nadya = nadya;
   const dist = (p) => { p.root.getWorldPosition(a); return Math.abs(a.y - player.pos.y) > 2 ? 99 : Math.hypot(a.x - player.pos.x, a.z - player.pos.z); };
   const toward = (p) => { p.root.getWorldPosition(a); return Math.atan2(-(player.pos.x - a.x), -(player.pos.z - a.z)); };
-  const seated = (p) => !!p.home?.seat, back = (p) => { p.lookAt?.(null); if (p.route) p.walkTo(p.route.pts, { loop: true, speed: p.route.speed }); else if (!seated(p) && p.home) { p.play?.(p.home.anim, { fade: 0.6 }); p.face?.(p.home.yaw); } };
+  const seated = (p) => !!p.home?.seat, back = (p) => { p.lookAt?.(null); if (p.route) p.walkTo(p.route.pts, { loop: true, speed: p.route.speed, round: true }); else if (!seated(p) && p.home) { p.play?.(p.home.anim, { fade: 0.6 }); p.face?.(p.home.yaw); } };
   const turn = (p) => { if (!seated(p) && p.home) { p.stop?.(); p.play?.('listen', { fade: 0.35 }); let d = toward(p) - (p.home.yaw ?? 0); d = Math.atan2(Math.sin(d), Math.cos(d)); p.face?.(p.route || Math.abs(d) > 0.9 ? toward(p) : p.home.yaw); } };
 
   // ---- one line from everybody

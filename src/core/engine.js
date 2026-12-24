@@ -215,7 +215,7 @@ export class Engine {
     if (L.shafts && this.sun && this.sun.shadow.map) {
       const s = m.shafts.uniforms, S = L.shafts; s.tD.value = D; s.tS.value = this.sun.shadow.map.texture; s.uCamW.value = cam.matrixWorld; s.uSM.value = this.sun.shadow.matrix;
       s.uCam.value.setFromMatrixPosition(cam.matrixWorld); s.uSunDir.value.copy(sunDir); const c = this.sun.color, k = this.sun.intensity * (S.strength ?? 1); s.uCol.value.set(c.r * k, c.g * k, c.b * k);
-      s.uN.value = this.q.shafts; s.uMax.value = S.maxDist ?? 60; s.uDens.value = S.density ?? 0.02; s.uH.value = S.height ?? 40; s.uBase.value = S.base ?? 0; s.uAn.value = S.g ?? 0.7;
+      s.uN.value = Math.ceil(this.q.shafts * (S.share ?? 1)); /* share: a scene with short shafts needs fewer steps */ s.uMax.value = S.maxDist ?? 60; s.uDens.value = S.density ?? 0.02; s.uH.value = S.height ?? 40; s.uBase.value = S.base ?? 0; s.uAn.value = S.g ?? 0.7;
       this._pass(m.shafts, rt.sh); this._blur(rt.sh, rt.sh2, D); sh = rt.sh.texture;
     }
     const n = rt.bloom.length;

@@ -13,7 +13,7 @@ export const DECKS = [
 
 export function createLanded({ ctx, scene, S, crew, sfx, out, sitDown }) {
   const { player, engine, interact, ui, story } = ctx, e = new THREE.Euler(0, 0, 0, 'YXZ'), q = new THREE.Quaternion(), f = V(0, 0, 0), hit = { point: V(0, 0, 0) }, probe = V(0, 0, 0), cam = () => engine.camera;
-  let on = false, deck = 0, at = V(0, 1.2, 0), vx = 0, vy = 0, bob = 0, trod = 0, hop = 0, up = 0, tw = null, rung = null, lastRung = 0, told = 0, low = 0, kneel = 0, probes = null, belt = null, hid = false;
+  let on = false, deck = 0, at = V(0, 1.2, 0), vx = 0, vy = 0, bob = 0, trod = 0, hop = 0, up = 0, tw = null, rung = null, lastRung = 0, told = 0, low = 0, kneel = 0, rests = null, probes = null, belt = null, hid = false;
   // ------------------------------------------------------------- gratings, ladder, the strap over the case
   const rig = new THREE.Group(), own = []; rig.visible = false; scene.add(rig);
   { const metal = cloneMaterial(ctx.mats.getMat('metal_painted@6d726c~rough=.55,wear=.5')), steel = cloneMaterial(ctx.mats.getMat('metal_brushed')), box = new THREE.BoxGeometry(1, 1, 1), tube = new THREE.CylinderGeometry(1, 1, 1, 12), M = [], N = [], m = new THREE.Matrix4(), I = new THREE.Quaternion(), YA = V(0, 1, 0);
@@ -38,7 +38,10 @@ export function createLanded({ ctx, scene, S, crew, sfx, out, sitDown }) {
   const keys = (I) => [(I.down('KeyW') || I.down('ArrowUp') ? 1 : 0) - (I.down('KeyS') || I.down('ArrowDown') ? 1 : 0), (I.down('KeyD') || I.down('ArrowRight') ? 1 : 0) - (I.down('KeyA') || I.down('ArrowLeft') ? 1 : 0)];
   // a way through the air on hands and feet: points, where the eyes look, seconds
   const move = (path, looks, sec, done) => { tw = { path: new THREE.CatmullRomCurve3([cam().position.clone(), ...path]), qs: looks && [cam().quaternion.clone(), ...looks], sec, t: 0, done }; };
+  // in the seat, until the chapter that begins there takes the camera: the head sinks into its rest, comes up a hair and lies still
+  function resting(dt) { rests.t += dt; const u = rests.t, sink = 1 - Math.exp(-u * 7) * (Math.cos(u * 9) + 0.78 * Math.sin(u * 9)); e.set(0.018 * sink, 0, 0); cam().position.set(rests.p.x, rests.p.y, rests.p.z + 0.014 * sink); cam().quaternion.copy(rests.q).multiply(q.setFromEuler(e)); player.pos.set(rests.p.x, rests.p.y - 1.68, rests.p.z); }
   const ctl = { hands: true, get keys() { return rung ? 'W and S to climb, stop wherever you like, E to use' : 'W A S D to walk, C to kneel, E to use'; }, update(dt, I) {
+    if (rests) return resting(dt);
     if (I.enabled && !tw?.qs) { player.yaw -= I.mouse.dx * I.sens; player.pitch = clamp(player.pitch - I.mouse.dy * I.sens, -1.5, 1.5); }
     if (tw) { tw.t += dt; const k = clamp(tw.t / tw.sec, 0, 1), s = smooth(k), p = tw.path.getPoint(s); if (tw.qs) { const n = tw.qs.length - 1, i = Math.min(n - 1, Math.floor(s * n)); cam().position.copy(p); cam().quaternion.slerpQuaternions(tw.qs[i], tw.qs[i + 1], smooth(s * n - i)); cam().position.x += Math.sin(tw.t * 5.2) * 0.012 * Math.sin(k * Math.PI); player.pos.set(p.x, p.y - 1.68, p.z); } else place(p.x, p.y, p.z); if (k >= 1) { const d = tw.done; tw = null; d?.(); } return; }
     if (rung) return climb(dt, I);
@@ -71,13 +74,13 @@ export function createLanded({ ctx, scene, S, crew, sfx, out, sitDown }) {
 
   // ------------------------------------------------------------- in and out of the seat, in and out of the ship
   const local = (yaw, pitch) => UPRIGHT.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'))), flat = (x, y) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, 0, 'YXZ')), SEAT = V(-0.62, 1.34, -0.84), upQ = flat(0.5, 0.2);
-  const take = () => { on = true; L.leaving = false; rig.visible = true; rung = tw = null; vx = vy = hop = up = 0; kneel = low = 0; player.mode = 'walk'; player.gravity = G; player.vel.set(0, 0, 0); player.setController(ctl); };
+  const take = () => { on = true; L.leaving = false; rig.visible = true; rung = tw = rests = null; vx = vy = hop = up = 0; kneel = low = 0; player.mode = 'walk'; player.gravity = G; player.vel.set(0, 0, 0); player.setController(ctl); };
   const L = { leaving: false, rig, ctl, DECKS, get deck() { return deck; }, get rung() { return rung; }, get moving() { return !!tw; }, get at() { return at; }, look: local,
     // out of the seat and down into the node
     down(done) { const p = cam().position.clone(), c = cam().quaternion.clone(); take(); deck = 0; at.set(0.2, 1.44, 0); player.yaw = -0.9; player.pitch = -0.08; const q1 = local(player.yaw, player.pitch); cam().position.copy(p); cam().quaternion.copy(c); sfx('seatbelt'); sfx('cloth', { delay: 0.5 }); sfx('step_metal', { vol: 0.6, delay: 3.4 }); move([V(-0.42, 1.46, -1.02), V(-0.05, 1.5, -0.9), V(0.1, 1.42, -0.3), V(0.2, 1.44, eyeZ())], [upQ, q1, q1], 3.8, done); },
     // in through the airlock
     enter(done) { take(); deck = 0; at.set(0.42, 1.44, 0); player.yaw = Math.PI / 2; player.pitch = -0.05; sfx('hatch_open', { vol: 0.8 }); place(1.0, 1.3, eyeZ() + 0.1); move([V(0.7, 1.36, eyeZ() + 0.08), V(0.42, 1.44, eyeZ())], null, 2.4, done); },
-    up() { if (!free()) return; sfx('cloth'); sfx('hull_creak', { delay: 1.3, vol: 0.5 }); sfx('cloth_2', { delay: 2.1 }); L.leaving = true; move([V(0, 1.22, 0.12), V(0.02, 1.36, -0.42), V(-0.08, 1.52, -0.98), V(-0.42, 1.46, -1.02), SEAT.clone()], [upQ, upQ, flat(-0.12, 0)], 4.0, sitDown); },
+    up() { if (!free()) return; sfx('cloth'); sfx('hull_creak', { delay: 1.3, vol: 0.5 }); sfx('cloth_2', { delay: 2.1 }); L.leaving = true; move([V(0, 1.22, 0.12), V(0.02, 1.36, -0.42), V(-0.08, 1.52, -0.98), V(-0.42, 1.46, -1.02), SEAT.clone()], [upQ, upQ, flat(-0.12, 0)], 4.0, () => { rests = { t: 0, p: cam().position.clone(), q: cam().quaternion.clone() }; sfx('cloth', { vol: 0.4 }); sitDown(); }); },
     out() { if (!free()) return; L.leaving = true; out(); },
     // put somebody straight onto a deck (pictures and checks)
     put(i, x, y, yaw = 0, pitch = 0) { take(); deck = i; at.set(x, y, 0); player.yaw = yaw; player.pitch = pitch; const c = clear(x, y); at.set(c.x, c.y, 0); stand(); },
@@ -90,8 +93,9 @@ export function createLanded({ ctx, scene, S, crew, sfx, out, sitDown }) {
         b.setFromObject(box); b.max.y -= 0.045; b.getCenter(c); const s = b.getSize(V(0, 0, 0)), cloth = cloneMaterial(ctx.mats.getMat('fabric@2f3a31')), steel = cloneMaterial(ctx.mats.getMat('metal_brushed')), g = new THREE.Group(), W = 0.034, T = 0.0035, X = c.x + 0.135; own.push(cloth, steel);
         const bit = (y, z, sy, sz, mat = cloth, sx = W, r = 0) => { const q2 = new THREE.BoxGeometry(sx, sy, sz); own.push(q2); const u = q2.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * sx, u.getY(i) * Math.max(sy, sz)); const m = new THREE.Mesh(q2, mat); m.position.set(X, y, z); m.rotation.x = r; m.castShadow = m.receiveShadow = true; applyProbe(m, w); g.add(m); };
         const y1 = b.max.y + T / 2, foot = 0.028; bit(y1, c.z, T, s.z + 2 * T); for (const k of [-1, 1]) { const h = s.y + T; bit(b.min.y + h / 2, c.z + k * (s.z / 2 + T / 2 + foot / 2), Math.hypot(foot, h), T, cloth, W, -k * Math.atan2(foot, h)); bit(b.min.y + 0.004, c.z + k * (s.z / 2 + foot + 0.008), 0.006, 0.022, steel, 0.044); } bit(y1 + 0.004, c.z, 0.006, 0.036, steel, 0.046); belt = g; belt.visible = false; scene.add(belt); } },
-    stop() { if (!on) return; on = false; if (hid && crew.person) { crew.person.root.visible = true; hid = false; } tw = rung = null; rig.visible = false; if (player.controller === ctl) player.setController(null); },
-    update(lamp) { const k = S.lamps * (S.lampK ?? 1) + 0.12; rig.children.forEach((o) => { o.material.envMapIntensity = 0.8 * k; }); if (on && S.script !== 'landed') L.stop(); const her = crew.person?.root; if (her) { if (on && deck === 2 && !rung) { her.visible = false; hid = true; } else if (hid) { her.visible = true; hid = false; } } /* two gratings down nobody sees the flight deck */ if (on && lamp && deck === 0 && !rung) { lamp.position.set(0.15, 0.75, 0.15); lamp.intensity = Math.max(lamp.intensity, 1.0); } },
+    stop() { if (!on) return; on = false; if (hid && crew.person) { crew.person.root.visible = true; hid = false; } tw = rung = rests = null; rig.visible = false; if (player.controller === ctl) player.setController(null); },
+    update() { const k = S.lamps * (S.lampK ?? 1) + 0.12; rig.children.forEach((o) => { o.material.envMapIntensity = 0.8 * k; }); if (on && !rests && S.script !== 'landed') L.stop(); /* whoever has just sat down stays seated until the next chapter has him */ const her = crew.person?.root; if (her) { if (on && deck === 2 && !rung) { her.visible = false; hid = true; } else if (hid) { her.visible = true; hid = false; } } /* two gratings down nobody sees the flight deck */ },
+    get inNode() { return on && deck === 0 && !rung; }, // the lamp of the room one stands in
     dispose() { own.forEach((x) => x.dispose()); },
   };
   return L;

@@ -8,33 +8,26 @@ float rh(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.3
 float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + vec2(1, 1)), f.x), f.y); }
 // the block a point belongs to: its number, how much deeper its neighbour's face lies, distance to the joint
 vec4 slab(vec2 q, float sd) { vec2 i = floor(q), f = fract(q), ia = vec2(0.), ib = vec2(0.); float a = 9., b = 9.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = vec2(float(x), float(y)), k = i + c + sd, o = c + .12 + .76 * vec2(rh(k), rh(k + 57.)) - f; float d = dot(o, o); if (d < a) { b = a; ib = ia; a = d; ia = k; } else if (d < b) { b = d; ib = k; } } return vec4(ia, rh(ia + 11.) - rh(ib + 11.), sqrt(b) - sqrt(a)); }
-float rockGain = 1.;`;
+float rockGain = 1.; vec3 heapE = vec3(0.);`;
 // q: place on the rock in metres (GLSL, from vLwp), sizes: three block sizes in metres, light: GLSL that sets `vec3 Lw`, direction to the lamp in the world
-function broken(src, key, { q, sizes, tilt = [1.15, .8, .45], light, uniforms = {}, head = '', tone }) {
+function broken(src, key, { q, sizes, tilt = [1.15, .8, .45], light, uniforms = {}, head = '', tone, toneK = .35 }) {
   const m = cloneMaterial(src), base = m.onBeforeCompile; m.customProgramCacheKey = () => key; const s = sizes.map((x) => (1 / x).toFixed(4));
   m.onBeforeCompile = function (sh, r) {
     base.call(this, sh, r); Object.assign(sh.uniforms, uniforms);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${head}${GL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { vec2 q = ${q}; q += ${sizes[0] > 2 ? '1.5 * vec2(rn(q * .23), rn(q * .23 + 9.)) + ' : ''}.22 * vec2(rn(q * 1.3), rn(q * 1.3 + 9.)) + .06 * vec2(rn(q * 5.), rn(q * 5. + 5.)); float open = smoothstep(.38, .72, rn(q * ${(2.2 / sizes[1]).toFixed(2)} + 31.)); vec3 gN = normalize(nonPerturbedNormal), tl = vec3(0.); float px = length(fwidth(vLwp)), dark = 1., tone = 0.;
-        ${s.map((k, i) => `{ float fd = 1. - smoothstep(.10, .38, px * ${k}); if (fd > .01) { vec4 b = slab(q * vec2(1., ${[.62, .8, 1][i]}) * ${k}, ${(i * 17 + 3).toFixed(1)}); vec3 r = vec3(rh(b.xy + 1.), rh(b.xy + 2.), rh(b.xy + 3.)) - .5; tl += r * ${tilt[i].toFixed(2)} * fd; tone += (rh(b.xy + 4.) - .5) * ${[.20, .16, .10][i]} * fd; float dp = clamp(-b.z, 0., 1.), joint = 1. - smoothstep(.0, .05 + px * ${k}, b.w); dark *= (1. - fd * joint * ${[.55, .5, .12][i]} * (.12 + dp) * open) * (1. - fd * dp * ${[.6, .55, .3][i]} * (1. - smoothstep(0., .30, b.w))); } }`).join('\n        ')}
+        ${s.map((k, i) => `{ float fd = 1. - smoothstep(.10, .38, px * ${k}); if (fd > .01) { vec4 b = slab(q * vec2(1., ${[.62, .8, 1][i]}) * ${k}, ${(i * 17 + 3).toFixed(1)}); vec3 r = vec3(rh(b.xy + 1.), rh(b.xy + 2.), rh(b.xy + 3.)) - .5; tl += r * ${tilt[i].toFixed(2)} * fd; tone += (rh(b.xy + 4.) - .5) * ${[.20, .16, .10][i] * toneK} * fd; float dp = clamp(-b.z, 0., 1.), joint = 1. - smoothstep(.0, .05 + px * ${k}, b.w); dark *= (1. - fd * joint * ${[.55, .5, .12][i]} * (.12 + dp) * open) * (1. - fd * dp * ${[.6, .55, .3][i]} * (1. - smoothstep(0., .30, b.w))); } }`).join('\n        ')}
         tl = (viewMatrix * vec4(tl, 0.)).xyz; tl -= gN * dot(tl, gN); normal = normalize(mix(gN, normal, .55) + tl * 2.1);
         vec3 Lw; ${light} vec3 L = normalize((viewMatrix * vec4(Lw, 0.)).xyz); float g0 = max(dot(gN, L), 0.), g1 = dot(normal, L); rockGain = clamp((max(g1, 0.) + .16) / (g0 + .16), .18, 2.2) * mix(1., dark, .6);
-        ${tone} diffuseColor.rgb *= (1. + tone) * dark; }`)
-      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += lightMapIrradiance;', 'irradiance += lightMapIrradiance * rockGain;'))
+        heapE = vec3(1., .84, .66) * (.34 + .9 * g0) * (.35 + .65 * smoothstep(.45, 1.9, vLwp.y)); ${tone} diffuseColor.rgb *= (1. + tone) * dark; }`)
+      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += lightMapIrradiance;', 'irradiance += mix(lightMapIrradiance, vec3(.62, .53, .43) * dot(lightMapIrradiance, vec3(.05)) + heapE, .92) * rockGain;'))
       .replace(/getDirectionalLightInfo\( directionalLight, directLight \);/, '$& directLight.color *= smoothstep(0., .2, dot(normalize(nonPerturbedNormal), directLight.direction));'); /* a tilted face must not catch the sun through the rock behind it */ };
   return m;
 }
-// the vault of the tube; floods: the lamps that lean on it, two to a bay
-export function vaultRock(src, floods) {
-  const F = floods.map((p) => new THREE.Vector3(p[0], p[2], -p[1])), n = (F.length / 2 - 1).toFixed(1);
-  return broken(src, 'city-rock2', { q: 'vec2(atan(vLwp.y - 4., vLwp.x) * 26., -vLwp.z)', sizes: [4.6, 1.5, .5], uniforms: { uFl: { value: F } }, head: `uniform vec3 uFl[${F.length}];`,
-    light: `{ int k = int(clamp(floor((-vLwp.z - 2.5) / 13. + .5), 0., ${n})) * 2 + (vLwp.x > 0. ? 0 : 1); Lw = normalize(normalize(uFl[k] - vLwp) + vec3(0., .12, 0.)); }`,
-    tone: `{ float mn = smoothstep(.56, .84, rn(q * vec2(.32, .07) + 3.) * .7 + rn(q * vec2(1.9, .5)) * .3), ox = smoothstep(.5, .8, rn(q * .13 + 20.)); diffuseColor.rgb = min(diffuseColor.rgb * 2.1 * mix(vec3(1.), vec3(1.16, .95, .82), ox) + vec3(.050, .042, .034) * mn, vec3(.36)); }` });
-}
 // the heap in the fountain, c: its middle. Wet, so darker and with a sheen low down
 export const heapRock = (src, c) => broken(src, 'city-heap', { q: `vec2(atan(vLwp.z - (${c.z.toFixed(2)}), vLwp.x - (${c.x.toFixed(2)})) * 3.4, vLwp.y * 1.3 - length(vLwp.xz - vec2(${c.x.toFixed(2)}, ${c.z.toFixed(2)})) * .8)`, sizes: [1.3, .5, .17], tilt: [.45, .6, .5],
-  light: `{ vec2 o = vLwp.xz - vec2(${c.x.toFixed(2)}, ${c.z.toFixed(2)}); o /= max(length(o), .01); Lw = normalize(vec3(o.x * .75 + .3, .8, o.y * .75)); }`, tone: `{ float wetR = 1. - smoothstep(.55, 1.0, vLwp.y + rn(q * 3.) * .35); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.34))), diffuseColor.rgb, .55) * mix(1.15, .55, wetR); roughnessFactor = mix(roughnessFactor, .28, wetR * .8); }` });
+  light: `{ vec2 o = vLwp.xz - vec2(${c.x.toFixed(2)}, ${c.z.toFixed(2)}); o /= max(length(o), .01); Lw = normalize(vec3(o.x * .75 + .3, .8, o.y * .75)); }`, tone: `{ float wetR = 1. - smoothstep(.55, 1.0, vLwp.y + rn(q * 3.) * .35); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.34))), diffuseColor.rgb, .30) * mix(1.15, .55, wetR); roughnessFactor = mix(roughnessFactor, .28, wetR * .8); }` });
 
 // blocks pushed out of a smooth heap: every triangle cut in 4^n, every corner moved to the face of the block it belongs to
 export function breakUp(geo, matrix, { size = 1.05, push = .36, rounds = 2, mid }) {

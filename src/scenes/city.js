@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { loadSet } from '../core/set.js';
 import { calm } from './calm.js';
 import { clear, dress } from './city_props.js';
-import { vaultRock, heapRock, breakUp } from './city_rock.js';
+import { heapRock, breakUp } from './city_rock.js';
+import { vaultMesh, vaultMaterial, skyGlass } from './city_vault.js';
 import { road } from './city_road.js';
 import { contactMap, useContact } from '../lib/contact.js';
 import { applyProbe, basePatch, cloneMaterial } from '../core/shading.js';
@@ -14,6 +15,11 @@ import { ICE_NEED } from '../lib/story/matters.js';
 import { createPrint } from './city_print.js';
 import { createRound } from './city_round.js';
 import { fence, firmGround } from './edges.js';
+import { clearEntrance, liftLinings, sills, soffit } from './city_doors.js';
+import { peep } from './interiors_dress.js';
+import { createTram } from './city_tram.js';
+import { sweeper } from './city_sweep.js';
+import { wear, carry } from '../lib/people/wardrobe.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, z, -y);            // Blender metres -> three
 const NOISE = `
@@ -119,29 +125,23 @@ function makePuffs(items, pool) { // {p, kind 0 steam 1 jet 2 mote, seed, dir}
 
 // ---- dust drifting in the beam: sheets across the shaft, each hidden by whatever stands before it, so it never becomes one white cone
 function makeBeam(data, dir) {
-  const n = 18, g = new THREE.InstancedBufferGeometry(), b = new THREE.PlaneGeometry(1, 1, 1, 1); g.index = b.index; g.setAttribute('position', b.attributes.position); g.setAttribute('aI', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => (i + 0.5) / n), 1)); g.instanceCount = n;
+  const n = 22, g = new THREE.InstancedBufferGeometry(), b = new THREE.PlaneGeometry(1, 1, 1, 1); g.index = b.index; g.setAttribute('position', b.attributes.position); g.setAttribute('aI', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, (_, i) => (i + 0.5) / n), 1)); g.instanceCount = n;
   const top = V(...data.hole), H = data.hole[2] + 1, m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: timeU, uTop: { value: top }, uDir: { value: dir.clone() }, uH: { value: H }, uR: { value: 4.0 } },
     vertexShader: `attribute float aI; uniform vec3 uTop, uDir; uniform float uH, uR; varying vec3 vP; varying float vI;
-      void main() { vec3 ax = normalize(uDir), mid = uTop - uDir * uH * .5, w = normalize(cross(ax, cameraPosition - mid)), d = normalize(cross(w, ax)); vI = aI; vP = uTop - uDir * uH * (.5 - position.y) + (w * position.x * 2.1 + d * (aI * 2. - 1.)) * uR; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`,
+      void main() { vec3 ax = normalize(uDir), mid = uTop - uDir * uH * .5, w = normalize(cross(ax, cameraPosition - mid)), d = normalize(cross(w, ax)); vI = aI; vP = uTop - uDir * uH * (.44 - position.y * 1.12) + (w * position.x * 2.1 + d * (aI * 2. - 1.)) * uR; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`,
     fragmentShader: `uniform vec3 uTop, uDir; uniform float uT, uR, uH; varying vec3 vP; varying float vI; ${NOISE}
       float n3(vec3 p) { float z = floor(p.z), f = fract(p.z); f = f * f * (3. - 2. * f); return mix(vn(p.xy + z * 17.3), vn(p.xy + (z + 1.) * 17.3), f); }
-      void main() { float h = uTop.y - vP.y; vec3 c = uTop - uDir * h; vec2 q = (vP - c).xz; float r = length(q) / uR, a = atan(q.y, q.x); float edge = 1. - smoothstep(.72, 1.02, r + .07 * sin(a * 3. + 1.) + .04 * sin(a * 7.));
-        float bars = .62 + .38 * smoothstep(.0, .22, abs(fract(a / 1.0472 + .5) - .5)) ; vec3 p = vP * vec3(.42, .20, .42) + vec3(uT * .05, uT * .035, uT * .02); float d = n3(p) * .6 + n3(p * 2.7 + 5.) * .28 + n3(p * 6.1 + 9.) * .12;
-        float k = edge * bars * smoothstep(.40, .78, d) * smoothstep(0., 11., h) * (.45 + .55 * exp(-h * .05)) * smoothstep(3., 16., distance(vP, cameraPosition));
-        gl_FragColor = vec4(vec3(1., .80, .60) * k * .031, 1.); }` });
+      void main() { float h = uTop.y - vP.y; vec3 c = uTop - uDir * h; float r = length((vP - c).xz) / uR; float edge = 1. - smoothstep(.86, 1.0, r);
+        vec3 p = vP * vec3(.34, .10, .34) + vec3(uT * .04, uT * .03, uT * .016); float d = n3(p) * .7 + n3(p * 2.7 + 5.) * .3;
+        float k = edge * (.62 + .55 * d) * smoothstep(-.2, .9, h) * (.16 + 1.05 * exp(-h * .075)) * smoothstep(1., 12., distance(vP, cameraPosition));
+        gl_FragColor = vec4(vec3(1., .80, .60) * k * .0125, 1.); }` });
   const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 4; o.name = 'beam'; return o;
-}
-// the scrap of sky above the glass: butterscotch, brighter towards the sun
-function makeSkyDisc(data, dir) {
-  const m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uS: { value: dir.clone().normalize() } }, vertexShader: 'varying vec3 vP; void main() { vec4 w = modelMatrix * vec4(position, 1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform vec3 uS; varying vec3 vP; ${NOISE} void main() { vec3 d = normalize(vP - cameraPosition); float s = max(dot(d, uS), 0.); float cl = fbm(d.xz / max(d.y, .2) * vec2(3., 9.)); vec3 c = mix(vec3(.62, .34, .18), vec3(.86, .60, .42), smoothstep(.35, .75, cl)) * .15; c += vec3(1., .82, .66) * (pow(s, 24.) * .05 + pow(s, 500.) * 1.1 + smoothstep(.99985, .99993, s) * 90.); gl_FragColor = vec4(c, 1.); }` });
-  const o = new THREE.Mesh(new THREE.CircleGeometry(11, 40), m); o.rotation.x = Math.PI / 2; o.position.copy(V(...data.sky)); o.castShadow = false; o.name = 'sky'; return o;
 }
 // ---- draw-call savings: everything unlit by the lightmap is merged by finish, the paint or glow colour moves into the vertices
 function mergeByFinish(list, ctx, own) {
   const groups = new Map(), v = new THREE.Vector3(), N = new THREE.Matrix3(), out = [];
   for (const o of list) {
-    const [head, opt = ''] = o.material.name.split('~'), [slot, tint = 'FFFFFF'] = head.split('@'), glow = slot === 'emissive', key = glow ? 'glow' : slot + '@FFFFFF' + (opt ? '~' + opt : '');
+    const [head, opt = ''] = o.material.name.split('~'), [slot, tint = 'FFFFFF'] = head.split('@'), glow = slot === 'emissive', key = glow ? 'glow' : slot + '@FFFFFF' + (opt ? '~' + (slot === 'metal_painted' ? opt.replace(/^wear=\.7$/, 'wear=.6') : opt) : '');
     const c = new THREE.Color('#' + tint); if (glow) c.multiplyScalar(+(/e=([\d.]+)/.exec(opt)?.[1] || 8));
     if (!groups.has(key)) groups.set(key, []); groups.get(key).push({ o, c });
   }
@@ -181,8 +181,9 @@ function makeCards() {
   return out;
 }
 function roomSeen(id, x, y) {
-  for (const o of OPENINGS[id]) { const mx = (o.a[0] + o.b[0]) / 2, my = (o.a[1] + o.b[1]) / 2, dx = x - mx, dy = y - my, d = Math.hypot(dx, dy), f = dx * o.n[0] + dy * o.n[1]; if (f <= 0) continue;
-    const w = Math.hypot(o.a[0] - o.b[0], o.a[1] - o.b[1]) * f / (d * d + 0.01); if (d > 3 && w < (o.min || WORTH[id])) continue;
+  for (const o of OPENINGS[id]) { const mx = (o.a[0] + o.b[0]) / 2, my = (o.a[1] + o.b[1]) / 2, dx = x - mx, dy = y - my, d = Math.hypot(dx, dy), f = dx * o.n[0] + dy * o.n[1], W = Math.hypot(o.a[0] - o.b[0], o.a[1] - o.b[1]);
+    if (f <= .3) { if (f > -1.6 && Math.abs(dx * o.n[1] - dy * o.n[0]) < W / 2 + .5) return true; if (f <= 0) continue; } // in the doorway itself: past the face of the house and not yet in the room
+    const w = W * f / (d * d + 0.01); if (d > 3 && w < (o.min || WORTH[id])) continue;
     if (d < 3 || clearLine(x, y, mx, my) || clearLine(x, y, ...o.a) || clearLine(x, y, ...o.b)) return true; }
   return false;
 }
@@ -195,10 +196,10 @@ export default {
     progress(0.05, 'Novy Rassvet');
     const tex = (f, srgb) => tl.loadAsync(url(f)).then((t) => { t.flipY = false; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
     const [set, data, signs, mc, mn, mo, goods] = await Promise.all([loadSet(url('city.glb'), ctx), fetch(url('city.json')).then((r) => r.json()), tex('city_signs.webp', true), tex('city_mural_c.webp', true), tex('city_mural_n.webp'), tex('city_mural_orm.webp'), tex('city_goods.webp', true)]);
-    progress(0.6); scene.add(set.root); clear(set.root, data);
+    progress(0.6); scene.add(set.root); scene.background = new THREE.Color(0x08080a); clear(set.root, data); clearEntrance(set.root);
     // --- materials made here: printed signs, mural
-    let shade = null; const rock = new Map(), groups = { shops: [], street: [], plaza: [], tube: [], hall: [], x: [] }, neon = [], tramParts = [], own = [], loose = [], live = [];
-    set.root.traverse((o) => { if (!o.isMesh || !o.visible) return; let nm = ''; for (let u = o; u && u !== set.root; u = u.parent) nm += '|' + (u.userData.name || u.name); const slot = o.material.name; for (const k in groups) if (nm.includes('NC_' + k)) groups[k].push(o); if (nm.includes('NC_tube') && /^basalt/.test(slot) && o.material.lightMap) { if (!rock.has(o.material)) rock.set(o.material, vaultRock(o.material, data.floods)); o.material = rock.get(o.material); } if (nm.includes('NC_plaza') && /^basalt/.test(slot)) { o.updateWorldMatrix(true, false); const c = V(data.pool[0], data.pool[1], 0), b = new THREE.Box3().setFromObject(o); if (b.min.distanceTo(c) < 9 && b.max.distanceTo(c) < 9) { const g = breakUp(o.geometry, o.matrixWorld, { mid: c }); o.geometry.dispose(); o.geometry = g; if (!rock.has(o.material)) rock.set(o.material, heapRock(o.material, c)); o.material = rock.get(o.material); console.info('heap', g.index.count / 3); } } if (nm.includes('DYN_tram')) { if (!/^glass/.test(slot)) { tramParts.push(o); return; } tramParts.push(o); }
+    let shade = null, steps = null; const rock = new Map(), groups = { shops: [], street: [], plaza: [], tube: [], hall: [], x: [] }, neon = [], tramParts = [], own = [], loose = [], live = [], vault = [];
+    set.root.traverse((o) => { if (!o.isMesh || !o.visible) return; let nm = ''; for (let u = o; u && u !== set.root; u = u.parent) nm += '|' + (u.userData.name || u.name); const slot = o.material.name; for (const k in groups) if (nm.includes('NC_' + k)) groups[k].push(o); if (nm.includes('NC_tube') && /^basalt/.test(slot)) { vault.push(o); groups.tube = groups.tube.filter((q) => q !== o); return; } if (nm.includes('NC_plaza') && /^basalt/.test(slot)) { o.updateWorldMatrix(true, false); const c = V(data.pool[0], data.pool[1], 0), b = new THREE.Box3().setFromObject(o); if (b.min.distanceTo(c) < 9 && b.max.distanceTo(c) < 9) { const g = breakUp(o.geometry, o.matrixWorld, { mid: c }); o.geometry.dispose(); o.geometry = g; if (!rock.has(o.material)) rock.set(o.material, heapRock(o.material, c)); o.material = rock.get(o.material); console.info('heap', g.index.count / 3); } } if (nm.includes('DYN_tram')) { if (!/^glass/.test(slot)) { tramParts.push(o); return; } tramParts.push(o); }
       else if (!o.geometry.attributes.uv1 && !/^(glass|paper~|emissive@FFFFFF~e=1.01|emissive@FF5A3A~e=11)/.test(slot)) { loose.push(o); return; }
       { const g = o.geometry; if (g.attributes.color_1) { g.setAttribute('color', g.attributes.color_1); g.deleteAttribute('color_1'); } }
       if (o.geometry.attributes.color && !o.material.vertexColors) { o.material.vertexColors = true; o.material.needsUpdate = true; }
@@ -212,6 +213,8 @@ export default {
       if (/^glass/.test(slot)) o.castShadow = false;
       if (/^glass(@|$)/.test(slot)) { o.material = cloneMaterial(o.material); o.material.color.setScalar(0.01); own.push(o.material); }
       if (/^glass_frosted/.test(slot)) { o.material = cloneMaterial(o.material); o.material.color.multiplyScalar(0.3); own.push(o.material); o.receiveShadow = true; /* or the skylight beam shines on it through the rock */ } });
+    { const g = vaultMesh(vault, data.hole), m = vaultMaterial(data.floods, Array.from({ length: 20 }, (_, i) => V(i % 2 ? 20.6 : 15.4, 118 + 9 * (i >> 1), 4.8))), o = new THREE.Mesh(g, m); o.name = 'vault'; o.castShadow = o.receiveShadow = true; own.push(m); vault.forEach((q) => { q.removeFromParent(); q.geometry.dispose(); }); scene.add(o); live.push({ dispose: () => g.dispose() });
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(12, 26), new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 1, envMapIntensity: 0, side: THREE.DoubleSide })); w.position.copy(V(33, 164, 12)); w.name = 'far-wall'; w.receiveShadow = true; own.push(w.material); scene.add(w); }   // between two far houses one saw an unlit back and the end of the rock
     set.colliders.length && player.setColliders(set.colliders); const merged = mergeByFinish(loose, ctx, own); merged.forEach((o) => { scene.add(o); if (o.name !== 'merged_glow') groups.x.push(o); }); calm(scene, { wet: 0.16, by: { asphalt: [0.9, 0.4, 0.8, 0.4, 0, 0.8], concrete_floor: [0.42, 0.45, 0.45, 0.12, 0, 0.45, 0], basalt: [0.45, 0.2, 0.5, 0.4, 0, 0.6] } });   // quiet surfaces, see calm.js
     for (const o of rails(scene, own)) { scene.add(o); if (o.name === 'rails') groups.street.push(o); }   // LOOK: worn steel in a dark joint, not a white line. In the group, so that it gets the street's reflections
     live.push(road(scene));   // LOOK: tracks, patches and gutters in the asphalt
@@ -227,13 +230,13 @@ export default {
     // --- lamps: the bake holds their diffuse light, a handful of real ones follow the camera for glints and for people
     const lamps = data.lamps.map((l) => ({ p: V(...l.p), i: l.i * 0.36, c: new THREE.Color('#' + l.c), d: l.d })).concat([{ p: V(...data.patch, 0.9), i: 10, c: new THREE.Color(1, 0.74, 0.52), d: 14 }]), pool = Array.from({ length: 7 }, () => { const l = new THREE.PointLight(0xffffff, 0, 16, 2); l.userData.lamp = null; scene.add(l); return l; });
     // --- moving things
-    const tram = new THREE.Group(); tramParts.filter((o) => /^glass/.test(o.material.name)).forEach((o) => tram.attach(o)); mergeByFinish(tramParts.filter((o) => o.parent !== tram), ctx, own).forEach((o) => tram.add(o)); scene.add(tram); const rail = new THREE.CatmullRomCurve3(data.path.filter((_, i) => i % 3 === 0 || i === data.path.length - 1).map((p) => V(...p))), railLen = rail.getLength(), tramS = { s: 74, v: 0, dir: -1, wait: 0 };
+    const tram = new THREE.Group(); tramParts.filter((o) => /^glass/.test(o.material.name)).forEach((o) => tram.attach(o)); mergeByFinish(tramParts.filter((o) => o.parent !== tram), ctx, own).forEach((o) => tram.add(o)); scene.add(tram);
     const tramBox = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.4, 5.3).translate(0, 1.3, 0), new THREE.MeshBasicMaterial()); tramBox.visible = true; tramBox.material.colorWrite = false; tramBox.material.depthWrite = false; tram.add(tramBox);
     const pf = []; let sd = 1; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
     (data.inst.steam || []).forEach((v) => { for (let i = 0; i < 12; i++) pf.push({ p: V(v[0], v[1], v[2]), kind: 0, seed: (i + rnd() * 0.5) / 12 }); });
     (data.inst.jet || []).forEach((v) => { const p = V(v[0], v[1], v[2] + 0.02), c = V(data.pool[0], data.pool[1], 0), a = Math.atan2(p.z - c.z, p.x - c.x); for (let i = 0; i < 380; i++) pf.push({ p, kind: 1, seed: (i + rnd()) / 380, a }); for (let i = 0; i < 9; i++) pf.push({ p, kind: 3, seed: (i + rnd()) / 9, a, s: 1 + (i % 3 ? 1 : 0) }); });
     for (let i = 0; i < 700; i++) { const h = rnd() * 16 + 0.2, a = rnd() * 6.28, r = Math.sqrt(rnd()) * 3.6; pf.push({ p: V(...data.patch, 0).addScaledVector(beamDir, h).add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)), kind: 2, seed: rnd(), s: 0.5 + rnd() }); }
-    const puffs = makePuffs(pf, V(...data.pool.slice(0, 3))); scene.add(puffs); const beam = makeBeam(data, beamDir), sky = makeSkyDisc(data, beamDir); scene.add(beam, sky);
+    const puffs = makePuffs(pf, V(...data.pool.slice(0, 3))); scene.add(puffs); const beam = makeBeam(data, beamDir), sky = skyGlass(data.hole, data.sund); scene.add(beam, sky);
 
     const look = { exposure: 1.0, auto: [-1.2, 2.6], bloom: 0.055, ao: 0.7, aoRadius: 0.35, contrast: 1.15, saturation: 0.94, sharp: 0.2, tint: [0.985, 1.0, 1.03], vignette: 0.28, grain: 0.02, fov: 68, near: 0.05, far: 420,
       fog: { density: 0.0065, height: 70, base: 0, color: [0.054, 0.053, 0.058], max: 0.96 }, shafts: null };
@@ -245,6 +248,7 @@ export default {
     const finds = await createCityFinds(ctx, scene, set.colliders, tram); player.setColliders([...set.colliders, ...(interiors?.colliders || []), ...works.colliders, ...finds.colliders]); let safe = null;
     player.addDynamic(tramBox); progress(0.8);
     const props = await dress(ctx, scene, data); live.push(props); { const c = contactMap(engine, scene, { roots: [scene], y: 0, min: [-22, -95], max: [22, 6], res: 0.025, top: 1.4, cut: 0.25, low: 0.15, skip: (o) => { for (let u = o; u; u = u.parent) if (u === tram) return true; return o.isInstancedMesh; } }); useContact(scene, c, { own: true, only: (m) => FLOOR.test(m.name) && m.userData.calm }); live.push(c); }   // fine shade where things stand
+    soffit(groups.street); if (interiors) { liftLinings(interiors.rooms); live.push(steps = await sills(ctx, scene, interiors.rooms)); }
     // --- reflection probes
     engine.look = { ...engine.look, fog: look.fog }; scene.fog = new THREE.FogExp2(0xffffff, 0.0001); const hideP = [tram, puffs, water, beam], cap = (pos, min, max, size = 256) => engine.captureProbe(scene, { pos: V(...pos).toArray(), min: [min[0], min[2], -max[1]], max: [max[0], max[2], -min[1]], size, hide: hideP });
     neon.forEach((m) => { m.emissiveIntensity = 1.5; }); const pS = await cap([0, 24, 2.0], [-6, 0, 0], [6, 47, 13]), pP = await cap([-9, 60.5, 2.0], [-22, 45, 0], [22, 95, 24]), pH = await cap([0, -6, 2.0], [-7, -12, 0], [7, 0, 6.6], 128), probes = [pS, pP, pH];
@@ -254,24 +258,25 @@ export default {
 
     if (shade) shade.visible = false; neon.forEach((m) => { m.emissiveIntensity = 11; });   // the static sun shadow is drawn by now
     // --- people
-    const folk = [], items = []; const P = async (id, x, y, yaw, anim, o = {}) => { try { const p = await ctx.people.spawnPerson(ctx, id, { pos: V(x, y, 0).toArray(), yaw, anim, parent: scene, probe: y < 0 ? pH : y < 46 ? pS : pP, ...o }); if (p && p.root) { p.home = { anim, yaw, ...o }; folk.push(p); return p; } } catch (e) { console.warn('person ' + id, e.message); } return null; };
-    const loopWalk = (p, pts, speed) => { if (p?.walkTo) { p.route = { pts: pts.map((q) => V(q[0], q[1], 0).toArray()), speed }; p.walkTo(p.route.pts, { loop: true, speed }); } };
+    const folk = [], items = [], brooms = []; const P = async (id, x, y, yaw, anim, o = {}) => { try { const p = await ctx.people.spawnPerson(ctx, id, { pos: V(x, y, 0).toArray(), yaw, anim, parent: scene, probe: y < 0 ? pH : y < 46 ? pS : pP, ...o }); if (p && p.root) { p.home = { anim, yaw, ...o }; if (o.wear !== undefined) wear(p, o.wear); folk.push(p); return p; } } catch (e) { console.warn('person ' + id, e.message); } return null; };
+    const loopWalk = (p, pts, speed) => { if (p?.walkTo) { p.route = { pts: pts.map((q) => V(q[0], q[1], 0).toArray()), speed }; p.walkTo(p.route.pts, { loop: true, speed, round: true }); } };
     const pav = await P('pavlenko', 3.3, -3.4, Math.PI * 0.80, 'idle'); if (pav) { items.push(() => interact.add(pav.root, { label: 'Talk to Sergeant Pavlenko', range: 2.6, onUse: () => ctx.story.talk('pavlenko', pav) })); }
     const c = (i) => 'citizen_0' + (((i - 1) % 8) + 1);
     await Promise.all([
-      P(c(1), -4.95, 10.4, 0, 'walk').then((p) => loopWalk(p, [[-4.6, 10.4], [-4.6, 13.4], [-4.95, 19], [-4.95, 22.4], [-4.6, 29.6], [-4.45, 32.2], [-4.9, 34], [-4.9, 37.6], [-4.9, 34], [-4.45, 32.2], [-4.6, 29.6], [-4.95, 22.4], [-4.95, 19], [-4.6, 13.4], [-4.6, 10.4], [-4.95, 7.5], [-4.95, 3], [-4.95, 7.5]], 1.15)),
-      P(c(2), 5.0, 33, Math.PI, 'walk').then((p) => loopWalk(p, [[5.0, 33], [4.75, 30], [4.7, 26], [4.42, 24.4], [4.42, 22.9], [4.95, 21.6], [4.7, 19], [4.7, 14.6], [4.7, 19], [4.95, 21.6], [4.42, 22.9], [4.42, 24.4], [4.7, 26], [4.75, 30], [5.1, 42], [6.2, 47], [8.7, 55.5], [9.1, 63], [8.7, 55.5], [6.2, 47], [5.1, 42]], 1.05)),
+      P(c(1), -4.95, 10.4, 0, 'walk', { wear: 0 }).then((p) => loopWalk(p, [[-4.6, 10.4], [-4.6, 13.4], [-4.75, 19], [-4.55, 22.4], [-4.5, 29.6], [-4.45, 32.2], [-4.8, 34], [-4.8, 37.6], [-4.7, 34], [-4.45, 32.2], [-4.5, 29.6], [-4.55, 22.4], [-4.75, 19], [-4.6, 13.4], [-4.6, 10.4], [-4.95, 7.5], [-4.95, 3], [-4.95, 7.5]], 1.15)),
+      P(c(2), 5.0, 33, Math.PI, 'walk', { wear: 0 }).then((p) => loopWalk(p, [[5.0, 33], [4.75, 30], [4.7, 26], [4.42, 24.4], [4.42, 22.9], [4.95, 21.6], [4.6, 19], [4.35, 15.4], [4.6, 19], [4.95, 21.6], [4.42, 22.9], [4.42, 24.4], [4.7, 26], [4.6, 30], [4.35, 38.5], [4.4, 42], [6.2, 47], [8.7, 55.5], [9.1, 63], [8.7, 55.5], [6.2, 47], [4.4, 42], [4.35, 38.5]], 1.05)),
       P(c(3), -3.0, 86, 0, 'walk').then((p) => loopWalk(p, [[-3, 86], [-10.5, 80], [-13.4, 68], [-10, 59], [0, 58.8], [10, 59], [11, 70], [10.5, 80], [3, 87]], 1.0)),
       P('crew_01', 14, 90, 0, 'walk').then((p) => loopWalk(p, [[14, 90], [14.8, 72], [12.9, 58.6], [8.9, 55.5], [5, 48], [8.9, 55.5], [12.9, 58.6], [14.8, 72]], 1.2)),
-      P(c(4), -5.45, 27.0, 2.9, 'talk'), P(c(5), -4.95, 25.95, 0.12, 'listen'),
+      P(c(4), -5.45, 26.55, 2.9, 'talk'), P(c(5), -5.25, 25.5, 0.12, 'listen'),
       P(c(6), 8.0, 87.3, 1.5, 'talk'), P(c(7), 6.9, 87.4, -1.6, 'listen'), P(c(8), 7.4, 86.4, Math.PI, 'listen'),
-      P(c(2), -11.1, 56.05, Math.PI, 'sit', { seat: 0.44 }), P(c(5), 11.0, 56.05, Math.PI, 'sit', { seat: 0.44 }), P(c(1), 11.8, 56.05, Math.PI, 'sit', { seat: 0.44 }),
-      P(c(3), 20.5, 68.0, Math.PI, 'sit_table', { seat: 0.47 }), P(c(6), 20.5, 66.6, 0, 'sit_table', { seat: 0.47 }),
-      P('crew_04', 4.7, 12.8, -1.2, 'work'), P('crew_03', -5.2, -9.6, 0.4, 'clipboard'),
-      P(c(7), -5.2, 12.3, Math.PI / 2, 'sit', { seat: 0.44 }), P(c(8), 5.2, 40.2, -1.2, 'idle'), P('crew_01', -1.75, 15.6, -1.9, 'clipboard'), P(c(3), -7.4, 52.4, 2.2, 'talk'), P(c(6), -6.5, 52.9, -1.0, 'listen'),
+      P(c(2), -11.1, 55.98, 0, 'sit', { seat: 0.44, wear: 1 }), P(c(5), 11.0, 55.98, 0, 'sit', { seat: 0.44, wear: 1 }), P(c(1), 11.8, 55.98, 0, 'sit', { seat: 0.44, wear: 1 }),
+      P(c(3), 20.5, 68.0, Math.PI, 'sit_table', { seat: 0.47, wear: 1 }), P(c(6), 20.5, 66.6, 0, 'sit_table', { seat: 0.47, wear: 1 }),
+      P('crew_04', 5.35, 15.0, 0, 'idle', { wear: 0 }).then((p) => { if (p) brooms.push(sweeper(p, pS, 1.1)); }), P('crew_03', -5.2, -9.6, 0.4, 'clipboard'),
+      P(c(7), -5.12, 12.3, -Math.PI / 2, 'sit', { seat: 0.44, wear: 1 }), P(c(8), 5.2, 40.2, -1.2, 'idle', { wear: 1 }), P('crew_01', -1.75, 15.6, -1.9, 'clipboard', { wear: 1 }), P(c(3), -7.4, 52.4, 2.2, 'talk', { wear: 2 }), P(c(6), -6.5, 52.9, -1.0, 'listen', { wear: 2 }),
     ]);
-    const broom = new THREE.Group(); { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 1.45, 8), ctx.mats.getMat('wood_oak')), br = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.34, 12), ctx.mats.getMat('fabric@A08850')); st.position.y = 0.95; br.position.y = 0.17; broom.add(st, br); applyProbe(broom, pP); }
-    const cleaner = await P('crew_04', -10.6, 84.5, 1.2, 'work'); if (cleaner) { broom.position.copy(V(-10.95, 84.9, 0)); broom.rotation.z = 0.2; scene.add(broom); }
+    const cleaner = await P('crew_04', -10.6, 84.5, 1.2, 'idle', { wear: 1 }); if (cleaner) brooms.push(sweeper(cleaner, pP, 0)); live.push(...brooms);
+
+    const T = await createTram(ctx, scene, { tram, path: data.path, probe: pS, folk, player, V }); live.push(T); T.onBell((p) => play('tram_bell', { pos: p.toArray(), vol: 1.6 })); folk.forEach((p) => { p.stopFor = T.crossing; }); // on foot across the rails: look first
 
     const nadya = await P('crew_02', -2.2, 61.2, -0.35, 'clipboard'), town = createTown(ctx, { folk, pav, nadya, rooms: interiors?.rooms }); // who speaks first, and one line from everybody
 
@@ -286,19 +291,22 @@ export default {
       spot(21.95, 59.5, 1.6, [0.3, 0.9, 0.8], 'Read what is on this week', () => { ctx.audio.play?.('paper', { vol: 0.5 }); return ctx.ui.document({ title: 'Дом культуры «Заря» / House of Culture', html: `<p><b>Tuesday.</b> Choir. Bring a chair, or stand and call it a bass.</p><p><b>Wednesday.</b> Choir and brass band, in the same hall. Not the same song.</p><p><b>Thursday.</b> Founding Day. Closed for the parade. The buffet is open, because that is where the parade ends.</p><p><b>Friday.</b> A film from Halcyon, with a horse in it. Zoya from the pharmacy reads the subtitles aloud and does the horse.</p><p><b>Saturday, 19:00.</b> Evening of waltzes. Remember that everybody weighs a third here. Put your partner down where you found her.</p><p><small>The doors open an hour before. They were open all night once, and the committee is still talking about it.</small></p>` }); }); }
     const door = new THREE.Mesh(new THREE.BoxGeometry(5, 4.4, 0.5), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); door.position.copy(V(0, -11.9, 2.2)); scene.add(door);
     let listenT = 0, heard = null, offTape = null, bed = null, tramSnd = null; const sounds = [], A = ctx.audio, play = (id, o) => { const s = A.play?.(id, o); if (s) sounds.push(s); return s; };
-    const near = V(0, 0, 0), cam = engine.camera; let t0 = 0;
+    const cam = engine.camera; let t0 = 0;
     const cards = makeCards(); Object.values(cards).forEach((o) => scene.add(o));
     let hallOff = false;
+    // indoors only what shows through the room's own door and windows is drawn of the city (its sun shadow was drawn at the start and stays)
+    const B1 = new THREE.Box3(), P1 = new THREE.Vector3(), S1 = new THREE.Vector3(1.8, 2.2, 1.8), was = new THREE.Vector3(1e6, 0, 0); let still = null, wasIn;
+    const outThere = (here) => { if (!here && !wasIn) return; if (here === wasIn && was.distanceToSquared(cam.position) < .0004) return; was.copy(cam.position); wasIn = here;
+      if (!still) { still = []; const skip = new Set([...goodsNear.street, ...goodsNear.plaza, ...groups.hall, ...folk.map((p) => p.root), tram, ...Object.values(interiors.rooms).map((r) => r.group)]), walk = (o) => { if (skip.has(o)) return; if (o.isMesh && !o.isSkinnedMesh && /^(NC_|merged_|metal_|decal|sill|birches|cart$)/.test(o.name)) still.push([o, o.layers.mask, new THREE.Box3().setFromObject(o)]); o.children.forEach(walk); }; scene.children.forEach(walk); }
+      for (const [o, mask, box] of still) o.layers.mask = !here || peep(null, cam.position, here, box) ? mask : 0; };
     const cull = () => { const x = cam.position.x, y = -cam.position.z; goodsNear.street.forEach((o) => o.layers.set(y < 62 ? 0 : 9)); goodsNear.plaza.forEach((o) => o.layers.set(y > 28 ? 0 : 9)); for (const id in OPENINGS) { const r = interiors?.rooms?.[id]; if (!r) continue; if (r?.group.visible && !within([r.box.min.x - 1, r.box.max.x + 1, -r.box.max.z - 1, -r.box.min.z + 1], x, y) && !roomSeen(id, x, y)) r.group.visible = false; cards[id].visible = !r.group.visible; }
       { const deep = x < -6.6 && y > 20 && y < 37 && y + (2 - y) * (-6 - x) / (4.7 - x) < 22.3; if (deep !== hallOff) { hallOff = deep; groups.hall.forEach((o) => o.traverse((q) => { if (deep) { q.userData.mask0 = q.layers.mask; q.layers.mask = 0; } else if (q.userData.mask0 !== undefined) q.layers.mask = q.userData.mask0; })); } }   // LOOK: from deep in the bar no line of sight through its door or windows reaches the gate hall
-      const indoors = !!interiors?.inside?.(cam.position); folk.forEach((p) => { const q = p.root.position; p.root.visible = indoors || clearLine(x, y, q.x - 0.4, -q.z) || clearLine(x, y, q.x + 0.4, -q.z); }); };
+      const indoors = interiors?.inside?.(cam.position)?.id; outThere(indoors); steps?.near(cam.position); folk.forEach((p) => { const q = p.root.position; p.blob.layers.mask = q.distanceToSquared(cam.position) < 576 ? 1 : 0; /* a shade a few points high */ if (p.kit === undefined) p.kit = p.meshes.find((m) => m.userData.part === 'tools') || null; if (p.kit) p.kit.layers.mask = q.distanceToSquared(cam.position) < 1600 ? 1 : 0; p.root.visible = indoors ? peep(null, cam.position, indoors, B1.setFromCenterAndSize(P1.set(q.x, q.y + 1, q.z), S1)) : clearLine(x, y, q.x - 0.4, -q.z) || clearLine(x, y, q.x + 0.4, -q.z); }); };
     const settle = () => { for (let i = 0; i < 3; i++) interiors?.update?.(0.16, 0); cull(); for (let i = 0; i < 20; i++) setLamps(0.1); };
     const setLamps = (dt) => { const cp = cam.position, w = lamps.map((l) => ({ l, d: l.p.distanceTo(cp) })).sort((a, b) => a.d - b.d).slice(0, pool.length), want = new Set(w.map((x) => x.l)), have = new Set(); pool.forEach((s) => { const l = s.userData.lamp; if (l && want.has(l)) have.add(l); else if (l) { s.intensity -= dt * 8; if (s.intensity <= 0.01) s.userData.lamp = null; } });
       const free = w.filter((x) => !have.has(x.l)); pool.forEach((s) => { if (!s.userData.lamp && free.length) { const l = free.shift().l; s.userData.lamp = l; s.position.copy(l.p); s.color.copy(l.c); s.distance = l.d; s.intensity = 0.02; } const l = s.userData.lamp; if (l && want.has(l)) s.intensity += (l.i - s.intensity) * Math.min(1, dt * 4); }); };
-    const moveTram = (dt) => { const T = tramS; if (T.wait > 0) { T.wait -= dt; T.v = 0; } else { const end = T.dir > 0 ? railLen - 4 : 24, left = Math.abs(end - T.s), pd = tram.position.distanceTo(player.pos), f = tram.getWorldDirection(near).multiplyScalar(T.dir), ahead = f.dot(near.clone().subVectors(player.pos, tram.position)) > 0 && pd < 6.5; const vt = ahead ? 0 : Math.min(3.2, 0.25 + left * 0.35); T.v += Math.max(-2.2 * dt, Math.min(0.7 * dt, vt - T.v)); T.s += T.v * dt * T.dir; if (left < 0.15) { T.wait = T.dir > 0 ? 16 : 11; T.dir *= -1; } }
-      const u = T.s / railLen; rail.getPointAt(u, tram.position); rail.getTangentAt(u, near); tram.rotation.set(0, Math.atan2(-near.x, -near.z), 0); };
     const inst = {
-      scene, look, sun, gravity: 3.71, data, folk, town, interiors, sodaAt: [5.45, -30.6], tram: tramS,
+      scene, look, sun, gravity: 3.71, data, folk, town, interiors, sodaAt: [5.45, -30.6], tram: T.state,
       spawns: { default: { pos: V(3.0, -7.5, 0).toArray(), yaw: 0.139 }, plaza: { pos: V(-4.6, 47.5, 0).toArray(), yaw: 0.16 }, archive: { pos: V(0, 92, 0).toArray(), yaw: Math.PI } },
       views: {
         gate: { pos: V(-0.4, -6.5, 1.68).toArray(), yaw: 0.02, pitch: 0.06 },
@@ -323,15 +331,15 @@ export default {
         town.enter(); print.enter(); round.enter(); offTape = ctx.story.on?.('tape', (e) => { if (e?.state === 'start') A.music?.(null, 3); }); heard = ctx.story.on?.('pa_broadcast', () => { listenT = 75; const a = V(-15.6, 58.4, 6); folk.forEach((f, i) => { if (f === pav) return; setTimeout(() => { f.stop?.(); if (!f.home.seat) f.play?.('listen', { fade: 0.8 }); f.lookAt?.(a); }, 400 + i * 170); }); });
       },
       update(dt, t) {
-        timeU.value = t; t0 += dt; finds.update(cam.position, dt); safe?.(dt); tramSnd?.setPos?.(tram.position.toArray()); tramSnd?.setVolume?.(Math.min(0.5, tramS.v * 0.16)); { const y = -player.pos.z, x = player.pos.x; const b = y > 95.8 && Math.abs(x) < 12 ? 'archive' : x > 6.3 && y > 4 && y < 20 ? 'workshop' : x < -6.3 && y > 22 && y < 34 ? 'bar' : x < -22.2 ? 'apartment' : y > 48 ? 'city_plaza' : y < 44 ? 'city_street' : /^city/.test(bed) ? bed : 'city_street'; if (b !== bed) { bed = b; A.ambience?.(b); A.musicLevel?.(/^(archive|bar|apartment)$/.test(b) ? 0 : 1, 4); } } setLamps(dt); moveTram(dt); interiors?.update?.(dt, t); cull(); town.update(dt);
+        timeU.value = t; t0 += dt; finds.update(cam.position, dt); safe?.(dt); tramSnd?.setPos?.(tram.position.toArray()); tramSnd?.setVolume?.(Math.min(0.5, T.state.v * 0.16)); { const y = -player.pos.z, x = player.pos.x; const b = y > 95.8 && Math.abs(x) < 12 ? 'archive' : x > 6.3 && y > 4 && y < 20 ? 'workshop' : x < -6.3 && y > 22 && y < 34 ? 'bar' : x < -22.2 ? 'apartment' : y > 48 ? 'city_plaza' : y < 44 ? 'city_street' : /^city/.test(bed) ? bed : 'city_street'; if (b !== bed) { bed = b; A.ambience?.(b); A.musicLevel?.(/^(archive|bar|apartment)$/.test(b) ? 0 : 1, 4); } } setLamps(dt); T.move(dt); for (const b of brooms) b.update(dt, cam.position); for (const p of folk) if (p.bag && p.root.visible) carry(p, dt); interiors?.update?.(dt, t); cull(); town.update(dt);
         const n = Math.sin(t * 13.7) * Math.sin(t * 5.1) * Math.sin(t * 0.7); neon.forEach((m) => { m.emissiveIntensity = n > 0.62 ? 2.5 : 11; });
-        if (listenT > 0) { listenT -= dt; if (listenT <= 0) folk.forEach((f) => { f.lookAt?.(null); if (f.route) f.walkTo(f.route.pts, { loop: true, speed: f.route.speed }); else if (!f.home.seat) f.play?.(f.home.anim); }); }
+        if (listenT > 0) { listenT -= dt; if (listenT <= 0) folk.forEach((f) => { f.lookAt?.(null); if (f.route) f.walkTo(f.route.pts, { loop: true, speed: f.route.speed, round: true }); else if (!f.home.seat) f.play?.(f.home.anim); }); }
       },
       exit() { sounds.forEach((s) => s.stop?.(0.6)); heard?.(); offTape?.(); town.exit(); interiors?.exit?.(); },
       dispose() { round.dispose(); live.forEach((c) => c.dispose()); folk.forEach((f) => f.dispose?.()); interiors?.dispose?.(); set.dispose(); finds.dispose(); probes.forEach((p) => p.dispose()); own.forEach((m) => m.dispose()); merged.forEach((o) => o.geometry.dispose()); Object.values(cards).forEach((o) => { o.geometry.dispose(); o.material.dispose(); }); [signs, mc, mn, mo, goods].forEach((x) => x.dispose()); sun.shadow.map?.dispose(); windows.dispose(); },
     };
     for (const k in inst.views) if (!interiors?.views?.[k]) inst.views[k].setup = settle;   // judged pictures show exactly what the player's frame draws
-    moveTram(0); progress(1); return inst;
+    T.move(0); progress(1); return inst;
   },
 };
 

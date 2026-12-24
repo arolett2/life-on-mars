@@ -1,6 +1,7 @@
 // The four rooms of Novy Rassvet: bar ПРИЧАЛ, Anton's workshop, the rented flat, Vera's archive.
 // loadInteriors(ctx, scene) puts them into the city at the city plan's coordinates; the default export shows them alone.
 // Sets come from tools/bl/int_*.py. Each room = one GLB, one lightmap, one art atlas, one reflection probe, one json with lamps and bounds.
+import { wear } from '../lib/people/wardrobe.js';
 import * as THREE from 'three';
 import { loadSet } from '../core/set.js';
 import { applyProbe } from '../core/shading.js';
@@ -8,7 +9,7 @@ import { ROOM_USES } from './interiors_uses.js';
 import { calm } from './calm.js';
 import { contactMap, useContact } from '../lib/contact.js';
 import { roomThings, lampGlass } from './room_props.js';
-import { mergeTints, decalMesh, canSee, noSun, ownStone, netCurtain } from './interiors_dress.js';
+import { mergeTints, decalMesh, canSee, peep, clearGlass, noSun, ownStone, netCurtain } from './interiors_dress.js';
 
 export const FILES = { bar: 'int_bar', shop: 'int_shop', flat: 'int_flat', arch: 'int_arch' };
 const FLOORS = { bar: 'wood', shop: 'concrete', flat: 'wood', arch: 'terrazzo' };
@@ -33,11 +34,12 @@ function artTexture(ctx, cache, file, tile) {
 }
 
 // LOOK: a room seen from another room, or through its window from the far side of the street, leaves out what would be a speck (by `layers`; `visible` belongs to the game)
-const S1 = new THREE.Sphere(), AT = new THREE.Vector3(1e6, 0, 0); let tick = 0, was;
+const S1 = new THREE.Sphere(), AT = new THREE.Vector3(1e6, 0, 0), B1 = new THREE.Box3(), P1 = new THREE.Vector3(); let was;
 function lessFar(rooms, eye, here) {
-  let seen = here || '-'; for (const r of rooms) if (r.group.visible) seen += r.id; if (seen === was && AT.distanceToSquared(eye) < 1 && tick++ % 30) return; AT.copy(eye); was = seen;
-  for (const r of rooms) { if (!r.group.visible) continue; if (!r.bits) { r.bits = []; r.set.root.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && o.geometry.attributes.position) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); r.bits.push([o, o.layers.mask]); } }); }
-    const min = r.id === here || r.box.distanceToPoint(eye) < 3 ? 0 : .011; for (const [o, mask] of r.bits) { let big = true; if (min) { S1.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); big = S1.radius > min * S1.center.distanceTo(eye); } o.layers.mask = big ? mask : 0; } }
+  let seen = here || '-'; for (const r of rooms) if (r.group.visible) seen += r.id; const moved = seen !== was || AT.distanceToSquared(eye) > .0004; if (moved) { AT.copy(eye); was = seen; }
+  for (const r of rooms) { if (!r.group.visible) continue; if (!r.bits) { r.bits = []; r.set.root.traverse((o) => { if (o.isMesh && !o.isSkinnedMesh && o.geometry.attributes.position) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); r.bits.push([o, o.layers.mask, new THREE.Box3().setFromObject(o)]); } }); }
+    for (const p of r.people) { const c = p.root.getWorldPosition(P1); B1.min.set(c.x - .9, c.y - .1, c.z - .9); B1.max.set(c.x + .9, c.y + 2, c.z + .9); const m = peep(r.id, eye, here, B1) ? 1 : 0; if (p.peep !== m) { p.peep = m; p.root.traverse((o) => { if (o.isMesh) o.layers.mask = m; }); } } // people walk about: looked at in every picture
+    if (!moved) continue; const min = r.id === here ? 0 : (here ? .017 : .0145) * Math.min(1, r.box.distanceToPoint(eye) / 3); for (const [o, mask, box] of r.bits) { let big = peep(r.id, eye, here, box); if (big && min) { S1.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); big = S1.radius > min * S1.center.distanceTo(eye); } o.layers.mask = big ? mask : 0; } }
 }
 
 async function loadRoom(ctx, id, art) {
@@ -55,7 +57,7 @@ async function loadRoom(ctx, id, art) {
   await Promise.all(waits.map((t) => new Promise((r) => { let k = 0; const i = setInterval(() => { if (t.image || ++k > 400) { clearInterval(i); r(); } }, 25); })));
   roomThings(id, set.root); lampGlass(set.root, /^emissive@(E89A48|E8A050|F0B060|F0C078|E0A050|FFDCA8~e=1)/, { gain: 1.15, at: .28, reach: .36, low: .34, rim: .6 }); lampGlass(set.root, /^emissive@(FFE2B4|FFE8C8|FFE0B0~e=6|FFE2B0)/, { gain: .62, at: .3, reach: .6, low: .5, rim: .4 });   // LOOK: coats, lamp guards, shades with the lamp inside
   mergeTints(set); calm(set.root, { floors: LEVELS[id] });
-  noSun(set.root);
+  noSun(set.root); if (id === 'bar') clearGlass(set.root);
   const [a, b] = meta.box, box = new THREE.Box3(new THREE.Vector3(...a), new THREE.Vector3(...b)), group = new THREE.Group(); group.name = 'int_' + id; group.add(set.root); if (meta.decals?.length) group.add(decalMesh(meta.decals.filter((d) => d[0] !== 'blob' && d[0] !== 'edge' && !((id === 'arch' || id === 'flat') && d[0] === 'leak') /* water does not start in the middle of a dry wall */).map((d) => (id === 'shop' && /oil|soot/.test(d[0]) && d[2] >= 1.5 ? [...d.slice(0, 5), d[5] * .32, ...d.slice(6)] : d))))  /* painted shadows: the bake has the real ones */;
   // probe: photographed from inside, alone, with a few of its own lamps lighting the small unbaked things
   const tmp = new THREE.Scene(); tmp.add(group); group.updateMatrixWorld(true);
@@ -96,12 +98,12 @@ export async function loadInteriors(ctx, scene, { rooms = Object.keys(FILES), pr
   const cast = async (room, id, marker, o = {}) => {
     const r = by[room], m = r?.M(marker); if (!m || !ctx.people?.spawnPerson) return;
     try {
-      const p = await ctx.people.spawnPerson(ctx, id, { pos: m.pos.toArray(), yaw: m.yaw, anim: o.anim || 'idle', seat: o.seat, parent: r.group, probe: r.probe }); if (!p?.root) return; p.home ||= { yaw: m.yaw, anim: o.anim || 'idle', seat: o.seat }; // where they go back to after a talk; who sits stays seated
+      const p = await ctx.people.spawnPerson(ctx, id, { pos: m.pos.toArray(), yaw: m.yaw, anim: o.anim || 'idle', seat: o.seat, parent: r.group, probe: r.probe }); if (!p?.root) return; if (o.wear !== undefined) wear(p, o.wear); p.home ||= { yaw: m.yaw, anim: o.anim || 'idle', seat: o.seat }; // where they go back to after a talk; who sits stays seated
       if (!p.root.parent) r.group.add(p.root); r.people.push(p); if (o.name) { r.named = { ...r.named, [id]: p }; }
       const h = ctx.interact.add(p.root, { label: o.name ? 'Talk to ' + o.name : o.label || 'Talk', range: 2.6, through: true, onUse: () => ctx.story.talk(o.name ? id : 'citizen', p) }); if (h?.remove) handles.push(h);
     } catch (e) { console.warn('person ' + id, e.message); }
   };
-  if (by.bar) jobs.push(cast('bar', 'lida', 'lida', { name: 'Lida' }), cast('bar', 'whitlock', 'whitlock', { name: 'Whitlock', anim: 'sit_table', seat: 0.47 }), cast('bar', 'citizen_02', 'ex2', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_05', 'ex6', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_08', 'ex7', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_01', 'ex8', { anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_07', 'ex9', { anim: 'think' }), cast('bar', 'citizen_03', 'ex3', { anim: 'sit_table', seat: 0.47 }), cast('bar', 'citizen_04', 'ex4', { anim: 'sit', seat: 0.45 }), cast('bar', 'citizen_06', 'ex5', { anim: 'lean' }));
+  if (by.bar) jobs.push(cast('bar', 'lida', 'lida', { name: 'Lida' }), cast('bar', 'whitlock', 'whitlock', { name: 'Whitlock', anim: 'sit_table', seat: 0.47 }), cast('bar', 'citizen_02', 'ex2', { wear: 2, anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_05', 'ex6', { wear: 2, anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_08', 'ex7', { wear: 2, anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_01', 'ex8', { wear: 2, anim: 'sit_table', seat: 0.45 }), cast('bar', 'citizen_07', 'ex9', { wear: 2, anim: 'think' }), cast('bar', 'citizen_03', 'ex3', { wear: 3, anim: 'sit_table', seat: 0.47 }), cast('bar', 'citizen_04', 'ex4', { wear: 1, anim: 'sit', seat: 0.45 }), cast('bar', 'citizen_06', 'ex5', { wear: 3, anim: 'lean' }));
   if (by.shop) jobs.push(cast('shop', 'anton', 'anton', { name: 'Anton', anim: 'work_table' }));
   if (by.arch) jobs.push(cast('arch', 'vera', 'vera', { name: 'Vera' }));
   await Promise.all(jobs);
@@ -115,9 +117,9 @@ export async function loadInteriors(ctx, scene, { rooms = Object.keys(FILES), pr
   function setLook(room) { const L = ctx.engine.look; if (cityLook && cityLook.L === L) Object.assign(L, cityLook.was); cityLook = null; const g = room && GRADE[room.id]; if (!g) return; const was = {}; for (const k in g) was[k] = L[k]; cityLook = { L, was }; Object.assign(L, g); }
   let here1;
   function update(dt, t) {
-    eye.copy(ctx.engine.camera.position); scan -= dt; if (here1) ctx.engine.camera.updateMatrixWorld(); if (scan > 0 && here1) for (const r of out) if (r.seen && r.id !== here1) r.group.visible = canSee(r.id, eye, here1, ctx.engine.camera); if (here1) lessFar(out, eye, here1);
+    eye.copy(ctx.engine.camera.position); scan -= dt; if (here1) ctx.engine.camera.updateMatrixWorld(); if (scan > 0) for (const r of out) if (r.seen && r.id !== here1) r.group.visible = !here1 || canSee(r.id, eye, here1, ctx.engine.camera); /* every picture anew: the city hides rooms by its own rules after this, and must not have to wait for the next look round to get one back */ lessFar(out, eye, here1);
     if (scan <= 0) { scan = 0.15;
-      const now = inside(eye, 0.4); here1 = now?.id; if (here1) ctx.engine.camera.updateMatrixWorld(); for (const r of out) { r.seen = r.box.distanceToPoint(eye) < SHOW[r.id] && canSee(r.id, eye, here1); r.group.visible = r.seen && (!here1 || canSee(r.id, eye, here1, ctx.engine.camera)); } lessFar(out, eye, now?.id);
+      const now = inside(eye, 0.4); here1 = now?.id; if (here1) ctx.engine.camera.updateMatrixWorld(); for (const r of out) { r.seen = r.box.distanceToPoint(eye) < SHOW[r.id] && canSee(r.id, eye, here1); r.group.visible = r.seen && (!here1 || canSee(r.id, eye, here1, ctx.engine.camera)); }
       if (now !== cur) { setLook(now); cur = now; sounds.forEach((s) => s?.stop?.(1.5)); sounds = []; if (cur && beds[cur.id]) sounds.push(api.play(beds[cur.id], null, { loop: true, vol: 0.8 })); if (cur) cur.enter?.(); }
       const near = cur || out.reduce((a, r) => { const d = r.box.distanceToPoint(eye); return d < 7 && (!a || d < a.d) ? { r, d } : a; }, null)?.r;
       const want = near ? near.lights.map((l) => ({ l, d: l.pos.distanceToSquared(eye) / Math.sqrt(l.i + 0.05), r: near })).sort((a, b) => a.d - b.d).slice(0, POOL) : [];

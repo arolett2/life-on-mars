@@ -39,9 +39,9 @@ for (const [id, l] of Object.entries(SUIT)) { const n = NODES[id]; if (!n || n.s
 NODES.ita = ita; NODES.per = per;
 
 export async function createCrew(ctx, { scene, room, folk }) {
-  const { people, player, interact, story, audio } = ctx, F = 78, flag = (k) => { try { return story.flag(k); } catch { return undefined; } }, probe = room.probes[0], WHITE = [0.80, 0.80, 0.76];
-  const mk = async (id, o, look) => { try { const p = dress(await people.spawnPerson(ctx, id, { parent: scene, ...o }), look); p.setProbe(probe); return p; } catch (e) { console.warn('crew', id, e.message); return null; } };
-  const I = await mk('crew_02', { pos: [-6.05, F, -189.0], yaw: 0.35, anim: 'clipboard' }, { cloth: WHITE, hat: [0.82, 0.82, 0.8] }), Pr = await mk('crew_01', { pos: [-4.86, F, -191.25], yaw: 2.4, anim: 'idle' }, { cloth: WHITE, hat: [0.16, 0.27, 0.45] });
+  const { people, player, interact, story, audio } = ctx, F = 78, flag = (k) => { try { return story.flag(k); } catch { return undefined; } }, probe = room.probes[0], WHITE = [0.60, 0.61, 0.59];
+  const mk = async (id, o, look) => { try { const p = dress(await people.spawnPerson(ctx, id, { parent: scene, dust: 0, ...o }), look); p.setProbe(probe); return p; } catch (e) { console.warn('crew', id, e.message); return null; } };
+  const I = await mk('crew_02', { pos: [-6.05, F, -189.0], yaw: 0.35, anim: 'clipboard' }, { cloth: WHITE, hat: [0.70, 0.70, 0.68] }), Pr = await mk('crew_01', { pos: [-4.86, F, -191.25], yaw: 2.4, anim: 'idle' }, { cloth: WHITE, hat: [0.16, 0.27, 0.45] });
   if (I) folk.ita = I; if (Pr) folk.per = Pr; let met = false, waved = false, was = false;
   return { ita: I, per: Pr,
     enter() { met = waved = was = false; for (const [k, p] of [['ita', I], ['per', Pr]]) if (p?.root) { p.root.visible = true; interact.add(p.root, { label: 'Talk', range: 2.4, through: true, onUse: () => story.talk(k, p) }); }

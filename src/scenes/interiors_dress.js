@@ -63,7 +63,9 @@ function drawAtlas() {
 let decalMat = null;
 export function decalMaterial() {
   if (decalMat) return decalMat; atlas = drawAtlas();
-  decalMat = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, name: 'int_decals', fog: false }); return decalMat;
+  // dirt has no light of its own: it takes a share of what the surface sends back. (Laid over as a colour, red dust shone like a lamp wherever the floor was darker than the paint.)
+  decalMat = new THREE.MeshBasicMaterial({ map: atlas, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6, name: 'int_decals', fog: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+  decalMat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n{ vec3 c = gl_FragColor.rgb; float m = max(c.r, max(c.g, c.b)); c = mix(c, pow(c / max(m, 1e-4), vec3(.42)) * .80, smoothstep(.08, .16, m)); gl_FragColor.rgb = c * gl_FragColor.a; }'); }; decalMat.customProgramCacheKey = () => 'int-decals-lit'; return decalMat;
 }
 // list: [kind, [x,y,z] in three metres, width, height, turn (deg about the normal), alpha, wall yaw in deg or null for floors and tables]
 export function decalMesh(list) {
@@ -82,15 +84,34 @@ export function decalMesh(list) {
 // ---------------------------------------------------------------- openings: a room is drawn when the eye is in it, or can look in through its door or window
 const PORT = { // axis the opening faces, plane, side the outside is on, ranges
   bar: { a: 'x', at: -6.0, out: 1, u: [-28.8, -22.9], y: [0, 2.6] }, shop: { a: 'x', at: 6.0, out: -1, u: [-14.2, -9.8], y: [0, 3.7] },
-  flat: { a: 'x', at: -22.0, out: 1, u: [-61, -55.6], y: [0, 8.8] }, arch: { a: 'z', at: -95.0, out: 1, u: [-1.5, 1.5], y: [0, 3.6] },
+  flat: { a: 'x', at: -22.0, out: 1, u: [-61, -55.6], y: [0, 8.8] }, arch: { a: 'z', at: -95.0, out: 1, u: [-1.5, 1.5], y: [0, 3.6], deep: 1.2 /* the passage through the wall: the room begins a metre behind its front */ },
 };
 const S0 = new THREE.Vector3();
 const S2 = new THREE.Vector3();
 export function canSee(id, eye, inside, cam = null) {   // cam: also only while that door or window is in the picture
-  const p = PORT[id]; if (id === inside) return true; const u = p.a === 'x' ? 'z' : 'x', d = (eye[p.a] - p.at) * p.out; if (d < -0.1) return false; if (!inside) return true;
-  const q = PORT[inside]; if (!q) return true; const qu = q.a === 'x' ? 'z' : 'x';
+  const p = PORT[id]; if (id === inside) return true; const u = p.a === 'x' ? 'z' : 'x', d = (eye[p.a] - p.at) * p.out; if (d < -(p.deep || 0.1)) return false; if (!inside) return true;
+  const q = PORT[inside]; if (!q || (eye[q.a] - q.at) * q.out > -.06) return true; /* on the sill everything outside is in sight */ const qu = q.a === 'x' ? 'z' : 'x';
   for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) { S0[p.a] = p.at; S0[u] = p.u[0] + (p.u[1] - p.u[0]) * i / 4; S0.y = p.y[0] + (p.y[1] - p.y[0]) * j / 2; const k = (q.at - eye[q.a]) / (S0[q.a] - eye[q.a]); if (!(k > 0 && k < 1)) continue; const w = eye[qu] + (S0[qu] - eye[qu]) * k, h = eye.y + (S0.y - eye.y) * k; if (w > q.u[0] - 0.3 && w < q.u[1] + 0.3 && h > q.y[0] - 0.5 && h < q.y[1] + 0.5) { if (!cam) return true; S2.copy(S0).applyMatrix4(cam.matrixWorldInverse); const d = -S2.z; if (d > 0) { const f = Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1); if (Math.abs(S2.y) < d * f + 1 && Math.abs(S2.x) < d * f * cam.aspect + 0.8) return true; } } }
   return false;
+}
+
+// peep(...): of a room looked into from outside only what the eye can reach through its opening is drawn; from another room through both openings. Boxes are laid on the plane of the opening.
+const rectOf = (p, eye, box) => { // the shadow the box throws from the eye onto the opening's plane; null: it reaches this side of the plane
+  const u = p.a === 'x' ? 'z' : 'x', e = eye[p.a] - p.at; let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+  for (let i = 0; i < 8; i++) { const v = i & 1 ? box.max : box.min, w = i & 2 ? box.max : box.min, h = i & 4 ? box.max.y : box.min.y, d = v[p.a] - p.at; if (d * e > -.02 * Math.abs(e)) return null; const k = e / (e - d), x = eye[u] + (w[u] - eye[u]) * k, y = eye.y + (h - eye.y) * k; if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y; }
+  return [a0, a1, b0, b1]; };
+const meets = (p, r) => !r || (r[1] > p.u[0] - .25 && r[0] < p.u[1] + .25 && r[3] > p.y[0] - .25 && r[2] < p.y[1] + .25);
+export function peep(id, eye, inside, box) { // id: the room the thing is in, or null for the open city
+  const p = id && PORT[id], q = inside && PORT[inside]; if (id === inside) return true;
+  if (p && !p.deep && (eye[p.a] - p.at) * p.out > .3 && !meets(p, rectOf(p, eye, box))) return false;
+  return !(q && !q.deep && (eye[q.a] - q.at) * q.out < -.3 && !meets(q, rectOf(q, eye, box)));
+}
+
+// Tumblers and jugs: clear glass is seen by its edge and by what it mirrors; face on there is next to nothing. The plain see-through of the kit is a milky film over the whole wall instead
+export function clearGlass(root) {
+  const seen = new Set(); root.traverse((o) => { const m = o.isMesh && o.material, k = m && /^glass~opacity=\.(\d+)/.exec(m.name || ''); if (!k || +('.' + k[1]) < .08 || +('.' + k[1]) > .3 || seen.has(m)) return; seen.add(m); const was = m.onBeforeCompile, key = m.customProgramCacheKey;
+    m.onBeforeCompile = function (s, r) { was.call(this, s, r); s.fragmentShader = s.fragmentShader.replace(/clamp\(max\(opacity, [^)]+\) \+/, 'clamp(.02 + .34 * pow(max(1. - abs(dot(normalize(normal), normalize(vViewPosition))), 0.), 2.2) +').replace('totalDiffuse * gA', 'totalDiffuse * vec3(.50, .58, .56) * gA'); };
+    m.customProgramCacheKey = function () { return key.call(this) + '|clear'; }; m.needsUpdate = true; });
 }
 
 // ---------------------------------------------------------------- the city's sun shines through roofs onto anything that takes no shadow (all glass): indoors it is switched off

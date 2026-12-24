@@ -5,6 +5,7 @@ import { loadSet } from '../../core/set.js';
 import { applyProbe } from '../../core/shading.js';
 import { mergeTints } from './merge.js';
 import { trim } from './trim.js';
+import { whitePaint } from './surfaces.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, ease = (k) => k * k * k * (k * (6 * k - 15) + 10), DEG = Math.PI / 180;
 export const LOCK = { pos: [-3.05, 78, -190], yaw: Math.PI / 2 };
 
@@ -18,7 +19,11 @@ export function createWhiteRoom(ctx, set, { pApron }) {
   // things that turn: a group at the hinge, the model hung into it
   const pivot = (name, marker, more = []) => { const g = new THREE.Group(); g.position.copy(M[marker].pos); root.add(g); g.updateMatrixWorld(true); for (const n of [name, ...more]) { const o = node(n); if (o) g.attach(o); } return g; };
   const wheel = pivot('DYN_hatchwheel', 'hatch_wheel'), hatch = pivot('DYN_hatch', 'hatch_hinge'); hatch.attach(wheel); const lockWheel = pivot('DYN_lockwheel', 'lock_wheel'), leaf = [pivot('DYN_wr_doorS', 'wr_doorS'), pivot('DYN_wr_doorN', 'wr_doorN')];
-  const cols = [], blind = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), solid = (par, size, pos) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...size), blind); m.position.set(...pos); m.castShadow = m.receiveShadow = false; par.add(m); cols.push(m); return m; };
+  const swung = whitePaint(root, [hatch]);
+  // between the end of the room and the hull hangs a boot of cloth in two folds: without it one looked past the open hatch at the dark outside of the ship
+  const boot = (() => { const rings = [[1.00, 77.96, 80.50, -4.60], [.92, 77.97, 80.43, -4.47], [.85, 77.975, 80.37, -4.57], [.77, 77.98, 80.31, -4.43], [.70, 77.985, 80.25, -4.51], [.605, 77.99, 80.17, -4.335]], P = [], q = ([w, lo, hi, x]) => [[x, lo, -190 - w], [x, hi, -190 - w], [x, hi, -190 + w], [x, lo, -190 + w]]; for (let i = 0; i + 1 < rings.length; i++) { const a = q(rings[i]), b = q(rings[i + 1]); for (let k = 0; k < 3; k++) P.push(...a[k], ...b[k], ...a[k + 1], ...a[k + 1], ...b[k], ...b[k + 1]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.computeVertexNormals(); const o = new THREE.Mesh(g, ctx.mats.getMat('fabric@a3a6a5')); o.material = o.material.clone(); o.material.side = THREE.DoubleSide; o.receiveShadow = true; o.userData.noCollide = true; root.add(o); return o; })();
+  const cols = [], blind = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, visible: false }), solid = (par, size, pos) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...size), blind); m.position.set(...pos); m.castShadow = m.receiveShadow = false; par.add(m); cols.push(m); return m; };
   const hatchCol = solid(hatch, [0.1, 2.0, 1.14], [0, 1.01, -0.6]); void hatchCol; const leafCol = leaf.map((g, i) => solid(g, [0.05, 2.0, 0.62], [0, 1.05, (i ? 1 : -1) * 0.32]));
   // small things written on walls
   const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }, own = [];
@@ -36,7 +41,7 @@ export function createWhiteRoom(ctx, set, { pApron }) {
   const scr = document.createElement('canvas'); scr.width = 512; scr.height = 360; const scrT = new THREE.CanvasTexture(scr); scrT.colorSpace = THREE.SRGBColorSpace; put('wr_scr', 0.5, 0.35, scrT, { face: N, glow: 0.9, off: 0.004 }); let scrAt = -9;
   const paint = (t) => { if (t - scrAt < 1) return; scrAt = t; const g = scr.getContext('2d'); g.fillStyle = '#071015'; g.fillRect(0, 0, 512, 360); T(g, 'PAD 2', 24, 40, 34, '#8fd0c8', { s: 4 }); T(g, state.count, 488, 40, 34, '#ffc65c', { a: 'right', s: 2 }); [['CREW ACCESS', dusk ? 'MIND THE BAR' : 'OPEN'], ['OUTER HATCH', dusk ? 'AWAY' : hatchV > 0.02 ? 'OPEN' : 'SHUT'], ['CABIN', dusk ? '--' : '1013'], ['WIND', (4 + Math.sin(t * 0.21) * 1.4).toFixed(1) + ' KT'], ['LOX', dusk ? 'DRAINED' : 'TOPPING']].forEach(([a, b], i) => { T(g, a, 24, 104 + i * 48, 28, '#7fa6a8', { w: 500 }); T(g, b, 488, 104 + i * 48, 30, i === 1 && hatchV > 0.02 ? '#ffc65c' : '#d5efe6', { a: 'right' }); }); scrT.needsUpdate = true; };
   // the lamp of the airlock, and the light beside its inner door
-  const lamp = new THREE.PointLight(0xffcf96, 0, 4.5, 1.9); lamp.position.copy(M.lock_lamp.pos); root.add(lamp); const signal = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 10), new THREE.MeshStandardMaterial({ color: 0x120302, emissive: 0xff2a14, emissiveIntensity: 5 })); signal.position.copy(M.lock_light.pos); root.add(signal);
+  const lamp = new THREE.PointLight(0xffeedd, 0, 4.5, 1.9); lamp.position.copy(M.lock_lamp.pos); root.add(lamp); const signal = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 10), new THREE.MeshStandardMaterial({ color: 0x120302, emissive: 0xff2a14, emissiveIntensity: 5 })); signal.position.copy(M.lock_light.pos); root.add(signal);
   const lit = []; root.traverse((o) => { if (o.isMesh && /^emissive@FFD6A0/.test(o.material.name)) { o.material = o.material.clone(); o.userData.solo = 1; lit.push([o.material, o.material.emissiveIntensity]); } });
   let probe = null, joined = false; const state = { count: 'HOLDING' };
 
@@ -67,7 +72,7 @@ export function createWhiteRoom(ctx, set, { pApron }) {
     },
     // months later the arm still stands there, the room at its end and the lamps in it. The ship is gone: a bar hangs where the hatch was, and behind it is the sky before sunrise
     after() {
-      dusk = true; for (const o of [hatch, lockWheel, signal]) o.visible = false; lit.forEach(([m]) => { m.emissiveIntensity = 0; }); lamp.intensity = 0; trim(root, [-4.5, 76, -193], [0, 83, -187]); own.forEach((o) => { if (o.position.x > -4.4) o.visible = false; }); state.count = 'FLOWN'; sign(!!story.flag('white.signed')); leaf.forEach((g, i) => player.addDynamic(leafCol[i]));
+      dusk = true; for (const o of [hatch, lockWheel, signal, boot]) o.visible = false; lit.forEach(([m]) => { m.emissiveIntensity = 0; }); lamp.intensity = 0; trim(root, [-4.5, 76, -193], [0, 83, -187]); own.forEach((o) => { if (o.position.x > -4.4) o.visible = false; }); state.count = 'FLOWN'; sign(!!story.flag('white.signed')); leaf.forEach((g, i) => player.addDynamic(leafCol[i]));
       interact.add(wall, { label: 'Look at the wall', range: 1.9, through: true, onUse: () => ui.subtitle('', story.flag('white.signed') ? 'Your name, and next to it, in somebody else\'s hand: back. With the date.' : 'Forty-one names. You never signed. Somebody has left a space, and hung the pen beside it.', 7) });
     },
     dusk(dt, t) { const p = player.pos, near = p.y > 70 && p.x > -13 && p.x < -1; root.visible = p.y > 40 || p.z < -40; swingLeaves(near, dt, t); if (near) paint(t); },
@@ -76,7 +81,7 @@ export function createWhiteRoom(ctx, set, { pApron }) {
       const p = player.pos, near = p.y > 70 && p.x > -13 && p.x < -1; root.visible = p.y > 40 || p.z < -40; if (!near && hatchV === 0 && leafV === 0 && !want) { lamp.intensity = 0; return; }
       swingLeaves(near, dt, t);
       if (!going && near && p.x > -10.6 && p.x < -4.0 || !going && inRoom()) open(); if (!going && want && !inRoom() && (p.x < -12 || !near)) shut();
-      if (delay > 0) delay -= dt; const target = want && delay <= 0 ? 1 : want ? 0 : 0, sp = want ? 0.42 : 0.5; hatchV = clamp(hatchV + clamp(target - hatchV, -dt * sp, dt * sp), 0, 1); hatch.rotation.y = 1.94 * ease(hatchV); if (!want && hatchV === 0) spinTo = 0; spin += (spinTo - spin) * (1 - Math.exp(-dt * 2.6)); wheel.rotation.x = -spin * 5.2;
+      if (delay > 0) delay -= dt; const target = want && delay <= 0 ? 1 : want ? 0 : 0, sp = want ? 0.42 : 0.5; hatchV = clamp(hatchV + clamp(target - hatchV, -dt * sp, dt * sp), 0, 1); hatch.rotation.y = 1.94 * ease(hatchV); if (!want && hatchV === 0) spinTo = 0; spin += (spinTo - spin) * (1 - Math.exp(-dt * 2.6)); wheel.rotation.x = -spin * 5.2; swung();
       dark += clamp(darkTo - dark, -dt * 0.8, dt * 1.1); lamp.intensity = 2.2 * lampK(); lit.forEach(([m, e]) => { m.emissiveIntensity = e * lampK(); }); const free = hatchV < 0.004; signal.material.emissive.setRGB(free ? 0.1 : 1, free ? 1 : 0.14, free ? 0.3 : 0.06); lockWheel.rotation.x = 0; paint(t);
     },
     dispose() { set.dispose(); own.forEach((o) => { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose(); }); scrT.dispose(); this.probes?.forEach((p) => p.dispose()); },

@@ -10,6 +10,8 @@ import { createSound } from './drive_sound.js';
 import { createCall } from './drive_call.js';
 import { createDash } from './drive_dash.js';
 import { createLoose, turning } from './drive_loose.js';
+import { SKY_FN, FOG_GLSL } from './light.js';
+import { G } from '../../core/shading.js';
 
 const clamp = THREE.MathUtils.clamp;
 const FONT = '"Oswald","DIN Condensed","Arial Narrow",Arial,sans-serif';
@@ -18,7 +20,7 @@ const seeded = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const PITCH = THREE.MathUtils.degToRad(-24), DIALS = [['SPEED', 'km/h', 0, 100, 5, 80], ['CHARGE', '%', 0, 100, 5, -20], ['O2', 'bar', 0, 200, 4, -50], ['MOTOR', '°C', 0, 120, 4, 90]];
 
 // Everything on the dash that is printed, drawn or wiped: dial faces with live needles, engraved labels, a checklist, the dusty screen
-function createCab(ctx, set) {
+function createCab(ctx, set, light) {
   const by = set.byName, out = [], keep = (x) => { out.push(x); return x; };
   const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const g = cv.getContext('2d'), tex = keep(new THREE.CanvasTexture(cv)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const face = keep(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.32, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22 }));
@@ -48,10 +50,19 @@ function createCab(ctx, set) {
     o.material = keep(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide, map: keep(paint(384, 512, (c, W, H) => { const r = seeded(7); c.fillStyle = '#d3c6a6'; c.fillRect(0, 0, W, H); for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(120,78,46,${r() * 0.10})`; c.beginPath(); c.arc(r() * W, r() * H, r() * r() * 26, 0, 7); c.fill(); } c.fillStyle = '#2a2622'; c.font = `700 38px ${FONT}`; c.fillText('BEFORE YOU DRIVE', 28, 72); c.fillRect(28, 88, 328, 3); c.font = `500 27px ${FONT}`; ['Suit pressure', 'Spare bottle, full', 'Tell the tower', 'Water', 'Tell the tower again'].forEach((s, i) => { const y = 140 + i * 58; c.strokeStyle = '#2a2622'; c.lineWidth = 2.5; c.strokeRect(30, y - 22, 24, 24); c.fillText(s, 72, y); c.strokeStyle = '#2f4f7c'; c.lineWidth = 4.5; if (i !== 3) { c.beginPath(); c.moveTo(33, y - 12); c.lineTo(42, y - 2); c.lineTo(62, y - 32); c.stroke(); } }); c.save(); c.translate(150, 470); c.rotate(-0.07); c.fillStyle = '#2f4f7c'; c.font = 'italic 32px "Comic Sans MS","Segoe Script",cursive'; c.fillText('WATER!  Anton', 0, 0); c.restore(); })) })); }
   if (by.DYN_glass) { const o = by.DYN_glass, p = o.geometry, a = p.attributes.position, uv = new Float32Array(a.count * 2); p.computeBoundingBox(); const b = p.boundingBox; for (let i = 0; i < a.count; i++) { uv[i * 2] = (a.getX(i) - b.min.x) / (b.max.x - b.min.x); uv[i * 2 + 1] = (a.getY(i) - b.min.y) / (b.max.y - b.min.y); } p.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); o.renderOrder = 7; o.castShadow = false;
     o.material = keep(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, roughness: 0.55, color: 0xffffff, map: keep(paint(1024, 512, (c, W, H) => { const r = seeded(19); c.clearRect(0, 0, W, H);
-      const e = c.createLinearGradient(0, 0, 0, H); e.addColorStop(0, 'rgba(176,136,104,.06)'); e.addColorStop(0.6, 'rgba(176,136,104,.10)'); e.addColorStop(1, 'rgba(170,122,86,.46)'); c.fillStyle = e; c.fillRect(0, 0, W, H); for (const x of [0, W / 2, W]) { const q = c.createLinearGradient(x - 70, 0, x + 70, 0); q.addColorStop(0, 'rgba(160,106,68,0)'); q.addColorStop(0.5, 'rgba(170,122,86,.24)'); q.addColorStop(1, 'rgba(160,106,68,0)'); c.fillStyle = q; c.fillRect(x - 70, 0, 140, H); }
-      for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${150 + r() * 40},${100 + r() * 30},${64 + r() * 24},${0.03 + r() * 0.14})`; c.beginPath(); c.arc(r() * W, r() * H, 0.6 + r() * r() * r() * 7, 0, 7); c.fill(); }
+      const e = c.createLinearGradient(0, 0, 0, H); e.addColorStop(0, 'rgba(176,136,104,0)'); e.addColorStop(0.55, 'rgba(176,136,104,.02)'); e.addColorStop(0.82, 'rgba(172,126,90,.14)'); e.addColorStop(1, 'rgba(170,122,86,.40)'); c.fillStyle = e; c.fillRect(0, 0, W, H); for (const x of [0, W / 2, W]) { const q = c.createLinearGradient(x - 70, 0, x + 70, 0); q.addColorStop(0, 'rgba(160,106,68,0)'); q.addColorStop(0.5, `rgba(170,122,86,${x === W / 2 ? 0.20 : 0.07})`); q.addColorStop(1, 'rgba(160,106,68,0)'); c.fillStyle = q; c.fillRect(x - 70, 0, 140, H); }
+      for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${150 + r() * 40},${100 + r() * 30},${64 + r() * 24},${0.02 + r() * 0.10})`; c.beginPath(); c.arc(r() * W, H * (1 - r() ** 1.7), 0.6 + r() * r() * r() * 7, 0, 7); c.fill(); }
       c.globalCompositeOperation = 'destination-out'; c.lineCap = 'butt'; c.strokeStyle = 'rgba(0,0,0,.17)'; for (let i = 0; i < 9; i++) { c.lineWidth = 316 - i * 9; c.beginPath(); c.arc(W * 0.225, H * 1.02, 300, Math.PI * (1.07 + i * 0.004), Math.PI * (1.87 - i * 0.004)); c.stroke(); } c.globalCompositeOperation = 'source-over'; // one sweep of the wiper
       for (let i = 0; i < 26; i++) { c.strokeStyle = `rgba(190,140,100,${0.02 + r() * 0.06})`; c.lineWidth = 0.7 + r() * 1.6; c.beginPath(); c.arc(W * 0.225, H * 1.02, 155 + r() * 292, Math.PI * (1.08 + r() * 0.2), Math.PI * (1.5 + r() * 0.36)); c.stroke(); } })) })); }
+  // the mirror shows what lies behind: sky, the rim of mountains, the plain running away. Worked out from the direction it looks in, not drawn a second time
+  set.root.traverse((o) => { if (!o.isMesh || !/^chrome~rough=\.06,dust=\.25$/.test(o.material.name || '')) return; const g = o.geometry; g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()), u = { ...G, uSun: light.sky.u.uSun, uLow: light.sky.u.uLow, uC: { value: c }, uG: { value: new THREE.Color() } };
+    o.material = keep(new THREE.ShaderMaterial({ name: 'mirror', uniforms: u, vertexShader: 'uniform vec3 uC; varying vec3 vW, vN, vO; void main(){ vN = normalize(mat3(modelMatrix) * normal); vW = (modelMatrix * vec4(position, 1.)).xyz; vO = mat3(modelMatrix) * (position - uC); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
+      fragmentShader: `varying vec3 vW, vN, vO; uniform vec3 uG; ${SKY_FN} ${FOG_GLSL}
+      void main(){ vec3 n = normalize(normalize(vN) + vO * 2.4 + vec3(0., .13, 0.)), v = normalize(vW - cameraPosition), r = reflect(v, n); float az = atan(r.z, r.x), rim = .035 + .050 * sn(vec3(cos(az) * 3., sin(az) * 3., 2.)) + .020 * sn(vec3(cos(az) * 11., sin(az) * 11., 5.)); vec3 sky = marsSky(normalize(vec3(r.x, max(r.y, .004), r.z))), c = sky;
+        vec3 hill = mix(uG * .75, uFogColor + uFogSun * pow(max(dot(r, uFogSunDir), 0.), uFogG), .72); c = mix(c, hill, smoothstep(.004, -.004, r.y - rim));
+        if (r.y < 0.) { float t = min(2. / -r.y, 4000.); vec2 p = vW.xz + r.xz * t; float f = exp(-t * .02), k = (sn(vec3(p * .22, 1.)) - .5) * .30 + (sn(vec3(p * 1.7, 4.)) - .5) * .35 * f + (sn(vec3(p * 6., 8.)) - .5) * .4 * f * f; vec4 fg = fogAt(vW + r * t); c = mix(uG * (1. + k), fg.rgb, fg.a); }
+        float d = sn(vO * 60.) * .5 + sn(vO * 210.) * .5; vec3 a = abs(vO) / vec3(.075, .046, .075); float edge = smoothstep(.55, 1., max(max(a.x, a.y), a.z)); c = mix(c * .82, uG * .95, clamp(smoothstep(.52, .95, d) * .30 + edge * .30 * d + .04, 0., .8)); gl_FragColor = vec4(c, 1.); }` }));
+    o.onBeforeRender = () => { const e = Math.max(Math.sin(light.el), 0) * light.sun.intensity / Math.PI, s = light.sun.color; u.uG.value.setRGB(0.185 * (e * s.r + 0.30), 0.112 * (e * s.g + 0.28), 0.072 * (e * s.b + 0.28)); }; });
   return { gauges, dispose() { out.forEach((x) => x.dispose()); } };
 }
 
@@ -71,7 +82,7 @@ export async function createRover(ctx, T, tracks, rocks, light) {
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 218; const cg = cv.getContext('2d'), ct = new THREE.CanvasTexture(cv); ct.colorSpace = THREE.SRGBColorSpace; ct.flipY = true;
   screen.geometry = new THREE.PlaneGeometry(0.4, 0.17); screen.material = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.25, emissive: 0xffffff, emissiveMap: ct, emissiveIntensity: 1.7 });
   { const q = new THREE.Quaternion(); q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(-24)); screen.quaternion.copy(q); screen.scale.set(1, 1, 1); }
-  const cab = createCab(ctx, set); if (ctx.engine.renderer?.capabilities) ct.anisotropy = 8;
+  const cab = createCab(ctx, set, light); if (ctx.engine.renderer?.capabilities) ct.anisotropy = 8;
   const lampL = new THREE.SpotLight(0xfff0d8, 0, 80, 0.52, 0.75, 1.7); lampL.position.set(0, 1.0, -2.0); lampL.target.position.set(0, -0.6, -14); body.add(lampL, lampL.target);
   const hull = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.7, 4.0), new THREE.MeshBasicMaterial({ visible: false })); hull.position.y = 1.05; hull.name = 'rover_hull'; root.add(hull);
   const R = { root, body, set, hull, pos: new THREE.Vector3(), y: 0, pitch: 0, roll: 0, st: 0, driving: false, lights: false, boost: false, look: { yaw: 0, pitch: -0.08 }, bat: 87, last: 0 };

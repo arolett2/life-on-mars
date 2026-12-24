@@ -55,7 +55,7 @@ export function createOps({ ctx, S, set, scene, screens }) {
 
   // ------------------------------------------------------------- the running game
   let K = null, radio = null, clock = 0, timers = [], focus = null, epoch = 0; const card = createCard(ctx), P = { on: false, mode: null, done: {}, skipped: {}, ready: 1e9, n: 0, asked: false, step: -1, autoAt: 0, poll: null, hold: 0, told: null };
-  let pictures = null; const st = { light: true, fan: true, test: 0, holdStick: false, lk: 1 }; S.lampK = 1; S.page = { nav: 'path', asc: 'climb' }; S.camN = 0; S.bus2 = 1; S.test = 0; S.arms = 1; S.list = P; S.vent = 0; S.fanK = 1;
+  const DARK = 0.08; let pictures = null; const st = { light: true, fan: true, test: 0, holdStick: false, lk: 1 }; S.lampK = 1; S.page = { nav: 'path', asc: 'climb' }; S.camN = 0; S.bus2 = 1; S.test = 0; S.arms = 1; S.list = P; S.vent = 0; S.fanK = 1;
   const after = (sec, fn) => { timers.push({ at: clock + sec, fn, e: epoch }); };
   const sfx = (id, o) => { try { return audio.play?.(id, o); } catch { return null; } };
   const tween = (sec, fn, e = epoch) => { const t0 = clock, f = () => { if (e !== epoch) return; const k = clamp((clock - t0) / sec, 0, 1); fn(k); if (k < 1) timers.push({ at: clock, fn: f, e }); }; f(); };
@@ -65,7 +65,7 @@ export function createOps({ ctx, S, set, scene, screens }) {
   // what each control does. Return nothing; the list is ticked by use()
   const fx = {
     inv() { sfx('relay', { pos: ctl.inv.pos }); after(0.25, () => { sfx('relay', { vol: 0.6 }); }); tween(1.3, (k) => { S.bus2 = Math.max(S.bus2, k); }); },
-    light(c) { st.light = c.up; sfx('relay', { vol: 0.4, pos: c.pos }); const a = st.lk, b = st.light ? 1 : 0.16; tween(0.7, (k) => { st.lk = a + (b - a) * (st.light && k > 0.18 && k < 0.3 ? 0.1 : k); }); if (!P.on && said('light') < 2) mg(st.light ? T.SAID.light.on : T.SAID.light.off, 2.5); },
+    light(c) { st.light = c.up; sfx('relay', { vol: 0.4, pos: c.pos }); const a = st.lk, b = st.light ? 1 : DARK; tween(0.7, (k) => { st.lk = a + (b - a) * (st.light && k > 0.18 && k < 0.3 ? 0.1 : k); }); if (!P.on && said('light') < 2) mg(st.light ? T.SAID.light.on : T.SAID.light.off, 2.5); },
     test() { S.test = 1; sfx('alarm_caution', { vol: 0.25, loop: false }); after(1.7, () => { S.test = 0; sfx('relay', { vol: 0.5 }); }); },
     fan(c) { st.fan = c.up; c.to = c.up ? -120 : 0; sfx('switch_5', { vol: 0.5, pos: c.pos }); },
     press() { sfx('hatch_close', { pos: [0, 1.2, 0.1], vol: 0.8 }); after(0.7, () => sfx('suit_pressurise', { vol: 0.35 })); S.cabinP = 0.79; tween(6, (k) => { S.cabinP = 0.79 + 0.055 * (1 - (1 - k) ** 2); }); engine.shake(0.15); },
@@ -202,7 +202,7 @@ export function createOps({ ctx, S, set, scene, screens }) {
     armsBack() { if (st.armsSaid) return; if (S.arms < 1) fx.arms(ctl.arms, true); K.cue('arms'); st.armsSaid = true; },
     reset(phase, day) {
       epoch++; timers = []; card.drop(); st.skipped = false; hold(false); radio?.reset(phase, day); Object.assign(P, { on: false, mode: null, done: {}, step: -1, poll: null, told: null, ready: 1e9, ready2: 0, spokeAt: 0, autoAt: 0 }); st.armsSaid = st.np = st.odd = false; objT = ''; used4 = 0; turnQ.identity(); rate.set(0, 0, 0); goal.on = false; coastQ = null;
-      const cold = phase === 'launch'; S.page = { nav: cold ? 'check' : 'path', asc: 'climb' }; S.bus2 = cold ? 0 : 1; S.test = 0; S.arms = 1; S.vent = 0; S.air = cold ? 0 : 1; S.heK = cold ? 0 : 1; S.leverK = cold ? 0 : 1; S.prog = cold ? 0 : 1; S.cabinP = cold ? 0.8 : 0.845; S.squeeze = 0; S.wag = 0; st.lk = cold ? 0.55 : st.light ? 1 : 0.16; if (cold) { st.light = false; st.fan = true; }
+      const cold = phase === 'launch'; S.page = { nav: cold ? 'check' : 'path', asc: 'climb' }; S.bus2 = cold ? 0 : 1; S.test = 0; S.arms = 1; S.vent = 0; S.air = cold ? 0 : 1; S.heK = cold ? 0 : 1; S.leverK = cold ? 0 : 1; S.prog = cold ? 0 : 1; S.cabinP = cold ? 0.8 : 0.845; S.squeeze = 0; S.wag = 0; st.lk = cold ? 0.55 : st.light ? 1 : DARK; if (cold) { st.light = false; st.fan = true; }
       for (const k in ctl) { const c = ctl[k]; const on = !cold && !c.spring && k !== 'arms'; if (k === 'light') c.up = cold ? false : st.light; else if (k === 'fan') c.up = cold ? false : st.fan; else c.up = on; c.to = c.kind === 'toggle' ? (c.up ? 22 : -22) : c.kind === 'knob' ? (c.up ? (k === 'fan' ? -120 : -150) : 0) : c.kind === 'slide' ? (on ? 1 : 0) : 0; c.ang = c.to; } if (cold) st.fan = false;
       cover.userData.open = 0; dots.visible = phase === 'transit' && day === 97;
       if (dots.visible) { dot[0].position.set(...EARTH97).setLength(395); dot[1].position.set(...MARS97).setLength(395); }
@@ -213,7 +213,7 @@ export function createOps({ ctx, S, set, scene, screens }) {
       clock += dt; const due = timers; timers = []; for (const w of due) { if (w.e !== epoch) continue; if (clock >= w.at) w.fn(); else timers.push(w); }
       aim(); if (K.busy() && card.open) card.drop(); card.update(dt); runList(dt); radio.update(dt, t); thrusters(dt); gauges(dt, t); place(dt); lamps(t); fanSound(dt);
       // st.lk is what the light switch says; closed shutters make it darker still
-      S.lampK = st.lk * (1 - 0.5 * (S.shade || 0));
+      S.lampK = st.lk * (1 - 0.5 * (S.shade || 0)); S.dark = S.phase === 'launch' || S.phase === 'ascent' ? 0 : clamp((1 - st.lk) / (1 - DARK), 0, 1); // S.dark: how far the cabin lamps are switched off
       for (const p of [...pressed]) { p.t += dt; const g = p.g, p0 = g.userData.p0; if (p0) { const d = Math.sin(clamp(p.t / 0.22, 0, 1) * Math.PI) * 0.0035; g.position.copy(p0).addScaledVector(ZA.clone().applyQuaternion(g.userData.q0 || g.quaternion), -d); } if (p.t > 0.22) pressed.splice(pressed.indexOf(p), 1); }
     },
     settle(t) { st.lk = S.lampK = 1; S.bus2 = 1; S.fanK = 1; S.air = 1; S.heK = 1; S.leverK = 1; for (const k in ctl) if (ctl[k].ang !== undefined) ctl[k].ang = ctl[k].to; gauges(9, t || 40); place(); lamps(t || 40); },

@@ -82,7 +82,7 @@ vec4 cloudDeck(vec3 d, float jit){ float r = uR + uAlt, a0 = uR + uDeck.x, a1 = 
   else { t0 = 0.; float n0 = sph(r, d.y, a0, -1.); t1 = (n0 > 0. && d.y < 0.) ? n0 : gB; }
   float farK = 1. - (uAlt > 8. ? smoothstep(150., 340., t0) : smoothstep(90., 165., t0)); if (farK <= 0.) return vec4(0.,0.,0.,1.); // beyond that earthTop() or the haze takes over
   t1 = min(t1, t0 + 26.); vec3 o = vec3(0., r, 0.); float c = dot(d, uSun);
-  float ph = mix(hgx(c, -.18), hgx(c, .62), .62) + .9 * hgx(c, .93) * .25, phw = mix(hgx(c, -.1), hgx(c, .3), .6);
+  float ph = mix(hgx(c, -.18), hgx(c, .62), .62) + .4 * hgx(c, .93) * .25, phw = mix(hgx(c, -.1), hgx(c, .3), .6);
   vec3 Pm = normalize(o + d * t0); vec3 sunC = warm(sunT(uR + mix(uDeck.x, uDeck.y, .6), dot(Pm, uSun))) * uE; vec3 lowGlow = skyBroad(normalize(vec3(uSun.x, .06, uSun.z))); vec3 amT = uTo, amB = uTo * .5 + lowGlow * .22 * (.6 + .4 * dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)));
   float hi = smoothstep(14., 24., uAlt), N = floor(STEPS * mix(mix(1., .4, smoothstep(12., 45., t0)), .3, hi)), span = t1 - t0, dt = span / N, t = t0 + dt * jit, T = 1.; vec3 L = vec3(0.); float tw = 0., ww = 0.;
   for (float i = 0.; i < N; i++) {
@@ -108,11 +108,14 @@ vec4 cirrus(vec3 d, float hkm){ float t; vec3 Nn; if (uCir <= 0. || !shell(d, hk
   float fib = s1 * .40 + s2 * .33 + s3 * .27; float k = bank * smoothstep(.30, .80, fib * .72 + soft * .28 + (bank - .5) * .22); k = (k * .85 + bank * bank * .14) * min(uCir * 1.5, 1.); k = clamp(k, 0., .8) * clamp(4. * abs(d.y) + .12, 0., 1.) * exp(-t * .0032);
   float c = dot(d, uSun); vec3 S = warm(sunT(uR + hkm, dot(Nn, uSun))) * uE * (mix(hgx(c, .1), hgx(c, .72), .5) * 1.4 + .035) + uTo * .6; return thin(d, t, k, S, .8); }
 // altocumulus: rippled sheets of small cells, lit from below when the sun sits on the horizon
-float altoK(vec2 p){ vec2 w = p + (textureLod(tN2, p * .0041, 4.).rg - .5) * 14.; float bank = textureLod(tN2, w * .0044 + .15, 0.).r * .60 + textureLod(tN2, w * .017 + .5, 0.).r * .40; float m = smoothstep(.72 - uAlto * .34, 1.06 - uAlto * .34, bank); if (m <= 0.) return 0.;
-  vec2 rw = mat2(.55, .835, -.835, .55) * w; float cell = textureLod(tN3, vec3(rw * vec2(.10, .155) + (textureLod(tN2, w * .05, 1.).rg - .5) * .12, .3), 0.).g * .58 + textureLod(tN3, vec3(rw * vec2(.29, .43), .7), 0.).g * .28 + textureLod(tN2, w * .19, 0.).b * .14; return m * smoothstep(.62 - m * .42, .92 - m * .30, cell); }
+// k is how thick the sheet is: broad heavy middles where the cells have grown together, thinning out to loose small ones, and rolls across the wind; nothing of one size
+float altoK(vec2 p){ vec2 w = p + (textureLod(tN2, p * .0041, 4.).rg - .5) * 14.; float bank = textureLod(tN2, w * .0044 + .15, 0.).r * .64 + textureLod(tN2, w * .013 + .5, 1.).r * .36; float m = smoothstep(.70 - uAlto * .34, 1.10 - uAlto * .34, bank); if (m <= 0.) return 0.;
+  vec2 rw = mat2(.55, .835, -.835, .55) * w, bend = (textureLod(tN2, w * .031, 2.).rg - .5); float core = smoothstep(.30, .85, m), roll = textureLod(tN2, rw * vec2(.012, .052) + bend * .10 + .2, 1.).r;
+  float big = textureLod(tN3, vec3(rw * vec2(.036, .062) + bend * .16, .55), 0.).g * .62 + textureLod(tN3, vec3(rw * vec2(.11, .16) + bend * .1, .2), 0.).g * .38, sm = textureLod(tN3, vec3(rw * vec2(.12, .19) + bend * .2, .3), 0.).g * .60 + textureLod(tN3, vec3(rw * vec2(.33, .47), .7), 0.).g * .40;
+  float loose = smoothstep(.60 - m * .30, .92 - m * .20, sm) * (.35 + .65 * smoothstep(.36, .62, roll)), full = .16 + 1.05 * smoothstep(.34, .80, big * .72 + roll * .34 + (sm - .5) * .16); return smoothstep(0., .22, m) * mix(loose * .62, full, core); }
 vec4 alto(vec3 d, float hkm){ float t; vec3 Nn; if (uAlto <= 0. || !shell(d, hkm, t, Nn) || t > 260.) return vec4(0.,0.,0.,1.); vec2 p = (d * t).xz + uSeed * 53. + vec2(uT * .012, 0.); float k = altoK(p); if (k <= .002) return vec4(0.,0.,0.,1.);
-  vec2 sd = normalize(uSun.xz + 1e-5); float k1 = altoK(p + sd * .45), k2 = altoK(p + sd * 1.7); float mu = dot(Nn, uSun), c = dot(d, uSun); float edge = clamp(.62 + (k - k1) * 1.0 + (k - k2) * .5, .08, 1.5); // the side towards the sun glows, the far side of each cell falls into shade
-  vec3 S = warm(sunT(uR + hkm, mu)) * uE * edge * (mix(hgx(c, .05), hgx(c, .66), .55) * 1.55 * (1. - .45 * k) + .055) + uTo * .42; float al = 1. - exp(-k * 2.6); al *= clamp(6. * abs(d.y), 0., 1.) * exp(-t * .006); return thin(d, t, al, S, .96); }
+  vec2 sd = normalize(uSun.xz + 1e-5); float k1 = altoK(p + sd * .7), k2 = altoK(p + sd * 2.4), k3 = altoK(p + sd * 7.); float mu = dot(Nn, uSun), c = dot(d, uSun); float lit = exp(-1.15 * (k1 * .7 + k2 * .6 + k3 * .4)) * (1. + .9 * clamp(k - k1, -.6, .8)); // what lies towards the sun takes its light: bright flank, dull lee, heavy middles slate
+  vec3 S = warm(sunT(uR + hkm, mu)) * uE * max(lit, .03) * (mix(hgx(c, .05), hgx(c, .62), .55) * 2.1 * (1. - .35 * min(k, 1.)) + .06) + uTo * .50 * (1. - .42 * min(k, 1.2)); float al = 1. - exp(-k * 3.2); al *= clamp(6. * abs(d.y), 0., 1.) * exp(-t * .006); return thin(d, t, al, S, .96); }
 vec4 over(vec4 back, vec4 front){ return vec4(back.rgb * front.a + front.rgb, back.a * front.a); }
 `;
 const CLOUD_BAKE = `in vec2 vUv; layout(location=0) out vec4 o;
@@ -160,7 +163,7 @@ void main(){ vec3 d = normalize(vDir); vec2 uv = svUv(d); vec3 Lr = texture(tSV,
 #else
   if (d.y > 0.) { float az = atan(d.z, d.x) / 6.2831853; // the stored picture is coarse: shift the lookup by a fractal a texel or three wide, in the plane of the deck, so every edge stays ragged when magnified
     vec2 dp = d.xz / (d.y + .07); vec2 wv = (texture(tN2, dp * .55).gb - .5) * 1.0 + (texture(tN2, dp * 1.9 + .3).gb - .5) * .7 + (texture(tN2, dp * 6.1 + .7).gb - .5) * .45;
-    vec2 cu = vec2(fract(az), sqrt(asin(d.y) / 1.5707963)); cl = textureGrad(tCl, cu + wv * vec2(4.6, 3.2) / uClW * smoothstep(0., .05, d.y), vec2(0.), vec2(0.)); }
+    vec2 cu = vec2(fract(az), sqrt(asin(d.y) / 1.5707963)); cl = textureGrad(tCl, cu + wv * vec2(2.4, 1.8) / uClW * smoothstep(0., .05, d.y), vec2(0.), vec2(0.)); }
 #endif
 #endif
   if (gr) { vec3 P = vec3(0., r, 0.) + d * tg; vec3 N = normalize(P); vec3 S = sunT(uR + .01, dot(N, uSun));

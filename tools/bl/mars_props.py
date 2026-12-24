@@ -69,7 +69,7 @@ def ship():
     for z, r in ((6.12, B + .02), (9.5, B + .03), (12.9, B + .02), (15.7, rz(15.7) + .03)): lathe('ring', [(r, z - .07), (r + .07, z - .05), (r + .07, z + .05), (r, z + .07)], (0, 0, 0), ALU, 64)
     for a in (22, 158, 232, 318): rbox('race', (.16, .32, 7.0), B + .1, a, 9.6, GREY, .03); [rbox('NC_clamp', (.2, .4, .06), B + .12, a, z, DARK, .01) for z in (6.6, 7.8, 9.0, 10.2, 11.4, 12.6)]
     # base: heat shield, thrust structure, bells
-    lathe('skirt', [(2.62, 5.25), (2.45, 4.7), (2.2, 4.62), (.05, 4.62)], (0, 0, 0), 'metal_dark~dust=.1,rough=.75', 48)
+    lathe('skirt', [(.05, 4.62), (2.2, 4.62), (2.45, 4.7), (2.62, 5.25)], (0, 0, 0), 'metal_dark~dust=.1,rough=.75', 48)
     for i in range(4):
         a = rad(45 + 90 * i); x, y = 1.32 * math.cos(a), 1.32 * math.sin(a); p = [(.27, 4.75), (.24, 4.45), (.19, 4.2), (.17, 4.08), (.21, 3.9), (.33, 3.62), (.47, 3.25), (.60, 2.8), (.70, 2.35), (.76, 1.95)]
         lathe('bell', p, (x, y, 0), 'metal_rust@8A7C72~rough=.55,dust=.12', 40); lathe('bellin', [(r - .025, z) for r, z in p][::-1], (x, y, 0), 'metal_dark~rough=.8', 40); lathe('lip', [(.745, 1.95), (.79, 1.93), (.79, 1.99), (.755, 2.0)], (x, y, 0), DARK, 40)
@@ -188,7 +188,7 @@ def gate():
     for s in (-1, 1):
         for q, (w, hh, d) in enumerate(((3.0, 17.6, 2.6), (2.4, 15.2, 2.0), (2.2, 12.4, 1.5))): box('but', (w, d + 2, hh), P(s * (14.4 + q * 3.1), -.2 + q * .4, hh / 2 - 1), C2 if q == 1 else C1, .08, taper=.93)
         box('wing', (12, 1.2, 9), P(s * 26, 1.5, 3), C1, .08, rot=(0, 0, s * -14)); box('wing', (9, 1.2, 6), P(s * 35, 4.4, 1.6), C1, .08, rot=(0, 0, s * -24))
-    box('corn', (27, 2.4, 1.1), P(0, -.25, 15.15), CONC, .08); box('corn2', (24, 1.8, .7), P(0, -.05, 16.05), CONC, .07); box('backing', (30, 3, 17), P(0, 3.4, 8), C1, .05)
+    box('corn', (27, 2.4, 1.1), P(0, -.25, 15.15), CONC, .08); box('corn2', (24, 1.8, .7), P(0, -.05, 16.05), CONC, .07); box('backing', (30, 2.3, 17), P(0, 3.75, 8), C1, .05) # behind the steel leaves, never before them
     # emblem: sun rising over a crater, real relief above the door
     ez = 12.05 - .4; [mesh('NC_ray', [(math.cos(a - w) * 1.05, 0, math.sin(a - w) * 1.05), (math.cos(a + w) * 1.05, 0, math.sin(a + w) * 1.05), (math.cos(a) * r_, .0, math.sin(a) * r_), (math.cos(a - w) * 1.05, .25, math.sin(a - w) * 1.05), (math.cos(a + w) * 1.05, .25, math.sin(a + w) * 1.05), (math.cos(a) * r_, .25, math.sin(a) * r_)], [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)], 'brass~dust=.2,rough=.4', loc=P(0, -1.0, ez - .9)) for i in range(13) for a, r_, w in [(math.pi * (i + .5) / 13, 2.9 if i % 2 == 0 else 2.2, .085)]]
     v = [(math.cos(math.pi * i / 24) * .92, 0, math.sin(math.pi * i / 24) * .92) for i in range(25)]; mesh('NC_sun', v + [(x, .3, z) for x, _, z in v], [tuple(range(25)), tuple(range(49, 24, -1))] + [(i, i + 25, i + 26, i + 1) for i in range(24)] + [(24, 49, 25, 0)], 'brass~dust=.15,rough=.35', loc=P(0, -1.05, ez - .9), bevel=.03)

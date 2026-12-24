@@ -8,13 +8,13 @@ export const VIEWS = ['seat', 'behind', 'wheel'];
 export function createViews(ctx, R, D, set, height) {
   const cam = ctx.engine.camera, body = R.body, p = V(), q = new THREE.Quaternion(), e = new THREE.Euler(), a = V(), b = V(), at = V(), aim = V(), m = new THREE.Matrix4(), UP = V(0, 1, 0);
   const W = { kind: 'seat', get on() { return R.driving && W.kind !== 'seat'; }, driver: null, fov: 0, load: null };
-  let lean = 0, turn = 0, wide = 0, dip = 0, dipV = 0, sPitch = 0, sRoll = 0, yaw = 0, orbit = 0, tip = 0, idle = 9, fresh = true, was = 0, g = V(0, -1, 0);
+  let lean = 0, turn = 0, wide = 0, dip = 0, dipV = 0, sPitch = 0, sRoll = 0, yaw = 0, orbit = 0, tip = 0, idle = 9, bright = 0, fresh = true, was = 0, g = V(0, -1, 0);
   const base = () => (ctx.instance?.look?.fov === undefined ? 60 : 60);
 
   // ---- whoever sits at the wheel
   const grips = [-1, 1].map((s) => { const o = new THREE.Object3D(); o.position.set(s * 0.152, 0.012, 0); set.byName.DYN_steer.add(o); return o; });
   W.load = async () => {
-    if (W.driver || !ctx.people?.spawnPerson) return; const f = await ctx.people.spawnPerson(ctx, 'suited_02', { parent: body, pos: [0, 0, 0], anim: 'sit_chair_breathe_01', seat: 0.42, shadow: false, dust: 0.5, look: false }); if (!f?.root || !f.meshes) return;
+    if (W.driver || !ctx.people?.spawnPerson) return; const f = await ctx.people.spawnPerson(ctx, 'suited_02', { parent: body, pos: [0, 0, 0], anim: 'sit_chair_breathe_01', seat: 0.42, shadow: false, dust: 1, look: false }); if (!f?.root || !f.meshes) return;
     for (const x of f.meshes) { x.castShadow = true; x.frustumCulled = false; if (x.userData.part === 'fabric' && x.userData.baseMat) { const c = x.userData.baseMat.clone(); c.onBeforeCompile = x.userData.baseMat.onBeforeCompile; c.customProgramCacheKey = x.userData.baseMat.customProgramCacheKey; c.userData = x.userData.baseMat.userData; c.color.set('#c9632c'); x.material = x.userData.baseMat = c; } }
     const act = new Acting(f); act.air = { pos: HIPS.clone(), q: new THREE.Quaternion() }; act.recline = 0.10; act.leanMax = 0.34; act.feet = { L: V(), R: V() }; grips.forEach((o, i) => act.reach(i ? 'R' : 'L', { pos: o, kind: 'grip', f: [0, 0, 1], t: [0, 1, 0] }, 0.1, { lift: 0 })); f.act = act; f.root.visible = false; W.driver = f; };
   function sit(dt) {
@@ -27,11 +27,11 @@ export function createViews(ctx, R, D, set, height) {
 
   W.next = () => { W.kind = VIEWS[(VIEWS.indexOf(W.kind) + 1) % VIEWS.length]; fresh = true; R.look.yaw = 0; R.look.pitch = W.kind === 'seat' ? -0.08 : 0; orbit = tip = 0; ctx.store.set('drive.view', W.kind); };
   W.begin = () => { W.kind = VIEWS.includes(ctx.store.get('drive.view', 'seat')) ? ctx.store.get('drive.view', 'seat') : 'seat'; fresh = true; wide = 0; sPitch = R.pitch; sRoll = R.roll; W.load().catch((x) => console.warn('driver: ' + x.message)); };
-  W.end = () => { const L = ctx.instance?.look; if (L) { L.fov = base(); L.visor = 0.2; } if (W.driver) W.driver.root.visible = false; };
+  W.end = () => { const L = ctx.engine.look; if (L) { L.fov = base(); L.visor = 0.2; if (bright) L.exposure = bright; } if (W.driver) W.driver.root.visible = false; };
 
   const clear = (from, to) => { a.subVectors(to, from); const d = a.length(), h = ctx.player.raycast?.(from.clone(), a.clone().normalize(), d + 0.3); return h ? clamp((h.distance - 0.35) / d, 0.15, 1) : 1; };
   W.update = (dt, moved) => {
-    const L = ctx.instance?.look, go = Math.abs(R.v), first = fresh; fresh = false; if (moved) idle = 0; else idle += dt; const turning = D.w.y, lat = clamp(R.v * turning / 4, -1, 1);
+    const L = ctx.engine.look, go = Math.abs(R.v), first = fresh; fresh = false; if (L) { bright ||= L.exposure; L.exposure = bright * (W.kind === 'seat' ? 1 : 0.76); } /* the camera outside is set for the sunlit car in front of it, not for the dark ground */ if (moved) idle = 0; else idle += dt; const turning = D.w.y, lat = clamp(R.v * turning / 4, -1, 1);
     if (W.kind === 'seat') {
       // the head: leans into the turn, looks a little into the curve, rides out the small shakes. The horizon moves less than the cab does
       lean += (lat - lean) * ease(3.2, dt); turn += (clamp(D.st * 0.42 + turning * 0.13, -0.24, 0.24) * clamp(go / 4, 0, 1) - turn) * ease(2.6, dt); const k = first ? 1 : ease(7, dt), kr = first ? 1 : ease(5, dt); sPitch += (R.pitch - sPitch) * k; sRoll += (R.roll - sRoll) * kr;

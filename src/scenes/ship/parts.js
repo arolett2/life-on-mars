@@ -17,14 +17,14 @@ export function createCarver(set) {
   // loose: a copy of the material without baked light and with its noise fixed to the object, for things that leave their place
   const looseMats = new Map(), loose = (m) => { if (!looseMats.has(m.name)) { const c = cloneMaterial(m); c.lightMap = null; c.defines = { ...c.defines }; delete c.defines.LM_SPEC_OCC; delete c.defines.LM_FULL; if (c.defines.LOM_DETAIL !== undefined || c.userData.lom) c.defines.LOM_LOCAL = ''; delete c.defines.LOM_STREAK; looseMats.set(m.name, c); } return looseMats.get(m.name); };
   // zone, m (frame), min, max (box in that frame), mat (RegExp), at (pivot), loose, each (true: one object per connected piece)
-  function cut({ zone, m = new THREE.Matrix4(), min, max, mat = /./, at = [0, 0, 0], name = 'part', free = false, each = false, round = 0 }) {
+  function cut({ zone, m = new THREE.Matrix4(), min, max, mat = /./, at = [0, 0, 0], name = 'part', free = false, each = false, round = 0, only = null }) {
     const inv = m.clone().invert(), e = inv.elements, box = new THREE.Box3(V(...min), V(...max)), wb = box.clone().applyMatrix4(m), found = [];
     for (const s of src) {
       if (!zone.includes(s.zone) || !mat.test(s.mat) || /^(scr_|glass|seal|led_)/.test(s.mat)) continue; prep(s); const P = s.pos, K = s.mark, n = K.length; let any = 0;
       for (let i = 0; i < n; i++) { const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; K[i] = 0; if (x < wb.min.x || x > wb.max.x || y < wb.min.y || y > wb.max.y || z < wb.min.z || z > wb.max.z) continue; const a = e[0] * x + e[4] * y + e[8] * z + e[12], b = e[1] * x + e[5] * y + e[9] * z + e[13], c = e[2] * x + e[6] * y + e[10] * z + e[14]; if (a < min[0] || a > max[0] || b < min[1] || b > max[1] || c < min[2] || c > max[2]) continue; if (round && Math.hypot(a - at[0], b - at[1]) > round) continue; K[i] = 1; any++; }
       if (any < 3) continue; const T = []; for (let t = 0; t < s.dead.length; t++) if (!s.dead[t] && K[s.idx[t * 3]] && K[s.idx[t * 3 + 1]] && K[s.idx[t * 3 + 2]]) T.push(t); if (T.length) found.push([s, T]);
     }
-    const make = (list, pivot) => { const g = new THREE.Group(); g.name = 'NC_' + zone[0] + '_x_' + name; g.userData.name = g.name; g.matrixAutoUpdate = true; pivot.decompose(g.position, g.quaternion, g.scale); g.userData.p0 = g.position.clone(); g.userData.q0 = g.quaternion.clone(); const pi = pivot.clone().invert();
+    const make = (list, pivot) => { const g = new THREE.Group(); g.name = 'NC_' + zone[0] + '_x_' + name; g.userData.name = g.name; g.userData.free = free; g.matrixAutoUpdate = true; pivot.decompose(g.position, g.quaternion, g.scale); g.userData.p0 = g.position.clone(); g.userData.q0 = g.quaternion.clone(); const pi = pivot.clone().invert();
       for (const [s, T] of list) { const geo = s.o.geometry, map = new Map(), I = []; for (const t of T) { s.dead[t] = 1; for (let k = 0; k < 3; k++) { const v = s.idx[t * 3 + k]; if (!map.has(v)) map.set(v, map.size); I.push(map.get(v)); } }
         s.cut = true; const q = new THREE.BufferGeometry(), nm = new THREE.Matrix3().getNormalMatrix(pi.clone().multiply(s.o.matrixWorld)), v = V(0, 0, 0);
         for (const k in geo.attributes) { const a = geo.attributes[k], z = a.itemSize, arr = new Float32Array(map.size * z); for (const [from, to] of map) { if (k === 'position') { v.set(s.pos[from * 3], s.pos[from * 3 + 1], s.pos[from * 3 + 2]).applyMatrix4(pi); arr[to * 3] = v.x; arr[to * 3 + 1] = v.y; arr[to * 3 + 2] = v.z; } else if (k === 'normal') { v.fromBufferAttribute(a, from).applyMatrix3(nm).normalize(); arr[to * 3] = v.x; arr[to * 3 + 1] = v.y; arr[to * 3 + 2] = v.z; } else for (let c = 0; c < z; c++) arr[to * z + c] = a.getComponent(from, c); } q.setAttribute(k, new THREE.BufferAttribute(arr, z)); }
@@ -34,11 +34,11 @@ export function createCarver(set) {
     // pieces: triangles that share a corner belong together
     const pieces = []; for (const [s, T] of found) { const id = new Map(), par = [], f = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; }, key = (v) => { const k = Math.round(s.pos[v * 3] * 2e4) + ',' + Math.round(s.pos[v * 3 + 1] * 2e4) + ',' + Math.round(s.pos[v * 3 + 2] * 2e4); if (!id.has(k)) { id.set(k, par.length); par.push(par.length); } return id.get(k); };
       const c = T.map((t) => { const a = f(key(s.idx[t * 3])), b = f(key(s.idx[t * 3 + 1])), d = f(key(s.idx[t * 3 + 2])); par[b] = a; par[f(d)] = f(a); return key(s.idx[t * 3]); }), by = new Map(); T.forEach((t, i) => { const r = f(c[i]); (by.get(r) || by.set(r, []).get(r)).push(t); }); for (const L of by.values()) if (L.length > 20) pieces.push([s, L]); }
-    return pieces.map(([s, L]) => { const b = new THREE.Box3(), v = V(0, 0, 0); L.forEach((t) => { for (let k = 0; k < 3; k++) b.expandByPoint(v.fromArray(s.pos, s.idx[t * 3 + k] * 3)); }); const c = b.getCenter(V(0, 0, 0)); return make([[s, L]], new THREE.Matrix4().makeTranslation(c.x, c.y, c.z)); });
+    return pieces.map(([s, L]) => { const b = new THREE.Box3(), v = V(0, 0, 0); L.forEach((t) => { for (let k = 0; k < 3; k++) b.expandByPoint(v.fromArray(s.pos, s.idx[t * 3 + k] * 3)); }); if (only && !only(b.getSize(v))) return null; const c = b.getCenter(V(0, 0, 0)); return make([[s, L]], new THREE.Matrix4().makeTranslation(c.x, c.y, c.z)); }).filter(Boolean);
   }
   // rebuild the big meshes without what was taken
   function finish() { for (const s of src) { if (s.cut) { let n = 0; for (const d of s.dead) if (!d) n++; const I = new (s.idx.constructor)(n * 3); let k = 0; for (let t = 0; t < s.dead.length; t++) if (!s.dead[t]) { I[k++] = s.idx[t * 3]; I[k++] = s.idx[t * 3 + 1]; I[k++] = s.idx[t * 3 + 2]; } s.o.geometry.setIndex(new THREE.BufferAttribute(I, 1)); } s.pos = s.mark = s.dead = s.idx = null; } src.length = 0; }
-  return { cut, finish, dispose() { out.forEach((g) => g.traverse((o) => o.geometry?.dispose())); looseMats.forEach((m) => m.dispose()); } };
+  return { cut, finish, parts: out, dispose() { out.forEach((g) => g.traverse((o) => o.geometry?.dispose())); looseMats.forEach((m) => m.dispose()); } };
 }
 
 // Hardware as it is built in tools/bl/ship_parts.py

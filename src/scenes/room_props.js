@@ -1,7 +1,7 @@
 // Things in the rooms that were only a stand-in: coats on hooks and chairs, lamp shades and globes with the lamp inside them, a hand lamp with a real guard, the papers and machines on the guard's desk.
 import * as THREE from 'three';
 import { sink, cutOut, inkMaterial } from './earth/yard.js';
-import { tube } from './earth/props.js';
+import { cartCut, cartThings, tube } from './earth/props.js';
 import { patched } from './earth/surfaces.js';
 const D = Math.PI / 180, TAU = Math.PI * 2, at = (x, y, z, a = 0) => new THREE.Matrix4().makeRotationY(a * D).setPosition(x, z, -y);   // Blender metres, heading
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t;
@@ -9,7 +9,7 @@ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 // A coat on its loop: x across, z out of the wall, hanging down from the origin. Cloth hangs from two points, so folds start at the shoulders and widen downwards; the back lies flat
 function coat(g, tint, L, w, seed, chair = false) {
   const N = 72, R = 30, p = [1.3, 2.9, 4.1, .7].map((k) => (k * (seed + 1.7)) % TAU), W = (t) => (chair ? mix(.15, .49, ss(-.02, .10, t)) : mix(.13, .47, ss(0, .15, t))) * w + .05 * w * t, H = (t) => (chair ? mix(.045, .082, ss(0, .10, t)) : mix(.030, .062, ss(0, .2, t))) + .030 * ss(.3, 1, t), drop = (x) => (chair ? 0 : .17 * L * Math.min(1, Math.abs(x) / (.5 * w)) ** 1.5 * .55), Z0 = chair ? .082 : .062;
-  const fold = (a, t) => ss(.12, 1, t) * (.011 * Math.sin(a * 5 + p[0] + t * .7) + .008 * Math.sin(a * 9 + p[1]) + .004 * Math.sin(a * 15 + p[2]) + .006 * Math.sin(t * 9 + a * 2 + p[3])), P = (a, t) => { const f = fold(a, t), x = Math.cos(a) * (W(t) + f * .6), front = Math.sin(a) > 0 ? 1 : (chair ? 1 : .35); return [x, -t * L - drop(x) * (1 - t * .75) + .010 * t * Math.sin(a * 3 + p[1]), Z0 + Math.sin(a) * (H(t) + f) * front]; };
+  const fold = (a, t) => ss(.08, .9, t) * (chair ? 1 : 1.7) * (.011 * Math.sin(a * 5 + p[0] + t * .7) + .008 * Math.sin(a * 9 + p[1]) + .004 * Math.sin(a * 15 + p[2]) + .006 * Math.sin(t * 9 + a * 2 + p[3])), P = (a, t) => { const f = fold(a, t), x = Math.cos(a) * (W(t) + f * .6), front = Math.sin(a) > 0 ? 1 : (chair ? 1 : .35); return [x, -t * L - drop(x) * (1 - t * .75) + .010 * t * Math.sin(a * 3 + p[1]), Z0 + Math.sin(a) * (H(t) + f) * front]; };
   const rows = [], S = new Map(); for (let i = 0; i <= R; i++) { const t = i / R, r = []; for (let j = 0; j <= N; j++) { const a = j / N * TAU, q = P(a, t); S.set(q, 0); r.push(q); } rows.push(r); }
   const cloth = '#' + new THREE.Color('#' + tint).multiplyScalar(.55).getHexString(); tint = cloth.slice(1); g.ink(tint, .96);
   const at2 = (v) => { const t = Math.min(1, Math.max(0, -v.y / L)), a = Math.atan2((v.z - Z0) / Math.max(H(t), .02), v.x / W(t)); return [a, t]; };
@@ -25,7 +25,7 @@ function coat(g, tint, L, w, seed, chair = false) {
 }
 const F_ = 6.4, COATS = {
   arch: [[-5.6, 96.23, 1.75, 180, '4A3A30', 1.0, .42, 3], [-11.6, 119.95, 1.8, 0, '3A3430', 1.05, .42, 6]],
-  bar: [[-11.93, 27.02, 1.78, -90, '4A3A2A', .82, .36, 5], [-10.17, 30.69, .965, 100, '37404C', .62, .48, 7, true], [-6.37, 29.83, 1.72, -90, '3A4634', .95, .42, 1], [-6.37, 29.43, 1.72, -90, '5A3A28', 1.05, .42, 2]],
+  bar: [[-11.93, 27.02, 1.78, -90, '4A3A2A', .82, .36, 5], [-10.153, 30.592, .965, 100, '37404C', .62, .48, 7, true], [-6.41, 29.84, 1.72, -91, '3A4634', .95, .335, 1], [-6.41, 29.42, 1.72, -89, '5A3A28', 1.05, .355, 2]],
   flat: [[-28.23, 59.25, F_ + 1.75, 90, '5A5040', 1.05, .42, 1], [-28.23, 59.59, F_ + 1.75, 90, '7A2E28', .80, .36, 2], [-28.23, 59.95, F_ + 1.75, 90, '2E3A4C', 1.0, .42, 3], [-28.23, 60.30, F_ + 1.73, 90, 'C8A84A', .55, .28, 4]],
 };
 // the hand lamp of a workshop: a guard of wire bows over the glass, two hoops, and a tin reflector on one side
@@ -68,13 +68,14 @@ function binder(g, x, y, z, a, tilt, h, w, cover) { const m = at(x, y, z, a).mul
   const lab = (y0, y1, ww, k) => g.quad([-.0085, y0, -ww], [-.0085, y0, ww], [-.0085, y1, ww], [-.0085, y1, -ww], k); g.ink('e8e2d0', .85); lab(h * .48, h * .90, w * .34, 1); g.ink('2a2622', .9); for (let i = 0; i < 4; i++) g.quad([-.0090, h * (.82 - i * .075), -w * .24], [-.0090, h * (.82 - i * .075), w * (.22 - .10 * (i % 2))], [-.0090, h * (.835 - i * .075), w * (.22 - .10 * (i % 2))], [-.0090, h * (.835 - i * .075), -w * .24]);
   const c = [], r0 = [.0045, .0095]; for (const r of r0) { const q = []; for (let j = 0; j <= 14; j++) { const b = j / 14 * TAU; q.push([-.0090, h * .20 + Math.cos(b) * r, Math.sin(b) * r]); } c.push(q); } g.ink('9a9c9a', 1.3); g.skin(c); g.ink('0a0a0a', .9); g.skin([c[0].map(() => [-.0088, h * .20, 0]), c[0]]); }
 export function guardDesk(root, probe) {
-  const vol = [{ m: at(DX + .12, DY + .95, .97, 12).invert(), x: .235, z: .24, y: .21, low: -.20, all: true, only: /^plastic@B9AF96/i }, { m: at(DX + .2, DY - 1.27, .93).invert(), x: .14, z: .15, y: .17, low: -.17, all: true, only: /^plastic@(7B2B21|2F4C66|4d5a3a|B08A3C)/i }]; cutOut(root, vol, any);
+  const vol = [{ m: at(DX + .12, DY + .95, .97, 12).invert(), x: .235, z: .24, y: .21, low: -.20, all: true, only: /^plastic@B9AF96/i }, { m: at(DX + .2, DY - 1.27, .93).invert(), x: .14, z: .15, y: .17, low: -.17, all: true, only: /^plastic@(7B2B21|2F4C66|4d5a3a|B08A3C)/i }, ...cartCut(at)]; cutOut(root, vol, any);
   const g = sink(), B = 'a89f86'; g.at(at(DX + .12, DY + .95, .97, 12)); g.ink(B, .62);   // x+ is the side the guard looks at
   g.box(.07, -.18, -.22, .21, -.150, .22); g.box(.07, .150, -.22, .21, .18, .22); g.box(.07, -.15, -.22, .21, .15, -.185); g.box(.07, -.15, .185, .21, .15, .22); g.box(.07, -.15, -.185, .16, .15, .185, .9);
   const sec = (x, hy, hz, c) => { const o = [], r = .03; for (let j = 0; j <= 32; j++) { const a = j / 32 * TAU, e = .28, q = (k) => Math.sign(k) * Math.abs(k) ** e; o.push([x, q(Math.sin(a)) * hy + c, q(Math.cos(a)) * hz]); } void r; return o; }, grime = (v) => (.97 - .16 * ss(.05, -.16, v.y)) * (1 - .10 * ss(.10, .20, v.y));
   g.skin([sec(.075, .172, .212, 0), sec(.03, .160, .200, 0), sec(-.10, .135, .165, -.012), sec(-.17, .118, .140, -.020), sec(-.185, .108, .130, -.020), sec(-.186, .0001, .0001, -.020)], grime); g.ink('14120f', .9); for (let i = 0; i < 9; i++) { const z = -.112 + i * .028; g.box(-.1885, -.060, z - .005, -.186, .055, z + .005); } for (let i = 0; i < 12; i++) { const z = -.13 + i * .0236; g.quad([-.095, .1250, z - .004], [-.095, .1250, z + .004], [.015, .1545, z + .004], [.015, .1545, z - .004]); }
   g.ink('d8d2c0', .7); g.box(-.1892, -.108, -.045, -.186, -.075, .045); g.ink('2c2824', .8); for (let i = 0; i < 3; i++) g.box(-.1896, -.085 - i * .008, -.038, -.189, -.082 - i * .008, .03 - i * .012); g.ink(B, .6); g.box(-.10, -.19, -.13, .10, -.15, .13, .6); g.ink('15130f', .55); tube(g, [[-.185, -.085, .085], [-.215, -.09, .088], [-.225, -.15, .09], [-.20, -.188, .10], [-.02, -.189, .21]], .0045, 7);
   [['6d2a22', .300, .056, 0], ['2f4860', .300, .052, .01], ['4b5638', .285, .060, -.012], ['a07c36', .300, .050, .035]].reduce((y, [c, h, w, t]) => { binder(g, DX + .07, y + w / 2, .781, 0, t, h, w, c); return y + w + .0035; }, DY - 1.392);
+  cartThings(g, at);
   const m = new THREE.Mesh(g.geometry(), inkMaterial(probe, 'desk')); m.name = 'desk_things'; m.receiveShadow = true; m.userData.noCollide = true; m.material.envMapIntensity = .7;
   const done = new Map(), swap = (o, id, code) => { const k = o.material.uuid + id; if (!done.has(k)) { const q = patched(o.material, id, '', {}, code); q.userData = { ...o.material.userData, ...q.userData }; done.set(k, q); } o.material = done.get(k); }, bx = new THREE.Box3(), zone = new THREE.Box3(new THREE.Vector3(-2.4, 1.55, -.4), new THREE.Vector3(3.4, 2.4, -.02)); root.updateMatrixWorld(true);
   root.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || !o.material.userData?.lom) return; const n = o.material.name; if (/^wood_oak@BFC4CE/i.test(n)) swap(o, 'veneer', VENEER); else if (/^(plastic|glass_|metal_painted|marble_white|paper)/.test(n) && !/B9AF96/i.test(n) && bx.setFromObject(o).intersectsBox(zone)) swap(o, 'label', LABEL); });

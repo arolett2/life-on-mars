@@ -23,7 +23,7 @@ varying vec4 vDr;                                             // slope, how near
 uniform sampler2DArray tM; varying vec2 vMuv; varying vec4 vMt, vMw; // where in the picture; how the picture lies on the ground; which picture, depth in metres, freshness, chance
 vec2 mGx, mGy; vec4 mk(vec2 u){ return textureGrad(tM, vec3(u, vMw.x), mGx, mGy); }
 #endif
-const vec3 DUST = vec3(.345, .200, .114), DARK = vec3(.080, .060, .048), LUM = vec3(.35, .45, .20);
+const float T9 = 3.4; const vec3 DUST = vec3(.345, .200, .114), DARK = vec3(.080, .060, .048), LUM = vec3(.35, .45, .20);
 // a tile laid down again and again with another offset from place to place: no repeat, no seam
 vec2 spot(float L, vec2 p, out float f){ float k = textureLod(tG, p * .037 + L * .17, 3.).r * 9., i = floor(k); f = smoothstep(.32, .68, k - i); return vec2(i, L); }
 vec2 shift(vec2 s){ return fract(sin(vec2(3., 7.) * s.x + s.y) * 43.7); }
@@ -31,6 +31,21 @@ Ly lay(float L, vec2 p, vec2 dx, vec2 dy, float t){ Ly o; o.c = vec3(0.); o.h = 
   if (f < .99) tap(L, p + shift(s), dx, dy, 1. - f, o); else f = 1.; if (f > .01) tap(L, p + shift(s + vec2(1., 0.)), dx, dy, f, o); return o; }
 Ly mixL(Ly a, Ly b, float k){ a.c = mix(a.c, b.c, k); a.h = mix(a.h, b.h, k); a.s = mix(a.s, b.s, k); a.z = mix(a.z, b.z, k); a.a = mix(a.a, b.a, k); return a; }
 const float TILE[6] = float[6](1.4, 1.6, 4., 1., 2., 6.);
+#if !defined( RELIEF ) && !defined( DRIFT )
+#define STONES
+// Small stones that stand up. A picture laid flat on the ground is squeezed to streaks a few steps away; a stone is not, it hides what lies behind it. So beyond the stones made of triangles
+// the line of sight is followed over a grid of rounded blocks, at most one a square, each always in its place: a true outline, a lit and a shaded side, a shadow on the ground.
+vec4 h42(vec2 c){ vec4 q = fract(vec4(c.xyxy) * vec4(.1031, .1030, .0973, .1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
+struct St { float cov; vec3 n; vec4 id; float r, up; };
+// the block in square i; the line passes over p at height 0 and rises t for every metre towards d. Returns how much of the picture point it covers (e: size of that point) and where the line meets it
+float block(vec2 i, float cell, float much, vec2 p, vec2 d, float t, float e, out vec3 n, out vec4 id, out float r, out float at_){ id = h42(i); n = vec3(0., 1., 0.); at_ = 0.; r = 0.; if (id.x > much) return 0.;
+  vec4 j = h42(i + 71.3); r = cell * (.075 + .34 * id.y * id.y * id.y * id.y); vec2 c = (i + .5 + (j.xy - .5) * (1. - 2.4 * r / cell)) * cell, o = p - c; if (abs(o.x * d.y - o.y * d.x) > r * 1.2 + e) return 0.; float an = j.z * 6.283, ca = cos(an), sa = sin(an), hh = r * (.50 + .45 * j.w), zc = hh * .12; mat2 R = mat2(ca, -sa, sa, ca); vec3 k = 1. / vec3(r * 1.18, r * .84, hh), O = vec3(R * o, -zc) * k, D = vec3(R * d, t) * k;
+  float A = dot(D, D), B = dot(O, D), s = -B / A; vec3 q = O + D * s; float m = length(q), w = e / r, cv = 1. - smoothstep(1. - w, 1. + w * .6, m); if (cv <= 0.) return 0.; s += sqrt(max(1. - m * m, 0.) / A); at_ = s; if (s < 0.) return 0.;
+  q = (O + D * s) * k; q /= length(q); float a = atan(q.y, q.x) * .7958 + id.w, f = (floor(a) + .5 - id.w) / .7958, up = smoothstep(.45, .75, q.z); vec3 g = normalize(mix(vec3(cos(f), sin(f), .42), vec3((id.zw - .5) * .5, 1.), up)); q = normalize(mix(q, g, .72)); n = vec3(q.xy * R, q.z).xzy; return cv; }
+void stones(vec2 p, vec2 d, float t, float cell, float much, float e, inout St o){ vec2 u = p / cell; float far = min(.36 * cell / max(t, .012), cell * 6.); vec2 a = (p + d * far) / cell, i = floor(a), st = -sign(d), id = 1. / max(abs(d), vec2(1e-4)) , tm = (st * (i - a) + max(st, 0.)) * id; vec3 n; vec4 h; float r, at_;
+  for (int k = 0; k < 9; k++) { float cv = block(i, cell, much, p, d, t, e, n, h, r, at_); if (cv > 0.) { float w = cv * (1. - o.cov); o.n += n * w; o.id += h * w; o.r += r * w; o.up += at_ * t * w; o.cov += w; if (o.cov > .97) break; } if (min(tm.x, tm.y) * cell > far) break; if (tm.x < tm.y) { tm.x += id.x; i.x += st.x; } else { tm.y += id.y; i.y += st.y; } } }
+float shade(vec2 p, vec2 d, float t, float cell, float much, float e){ vec2 a = p / cell, i = floor(a), st = sign(d), id = 1. / max(abs(d), vec2(1e-4)), tm = (st * (i - a) + max(st, 0.)) * id; vec3 n; vec4 h; float r, at_, o = 0.; for (int k = 0; k < 4; k++) { o = max(o, block(i, cell, much, p, d, t, e, n, h, r, at_)); if (tm.x < tm.y) { tm.x += id.x; i.x += st.x; } else { tm.y += id.y; i.y += st.y; } } return o; }
+#endif
 `;
 export const GROUND_MAIN = `
 {
@@ -47,6 +62,7 @@ export const GROUND_MAIN = `
   float rub = smoothstep(.15, .75, s3.r + (g1.r - .5) * .5) * (1. - road), dn = s3.b, dkm = s3.g;
   // dark basalt sand lies in sheets blown out along the wind; inside a sheet it is thick here and gone there
   float dk = smoothstep(.24, .60, dkm * .80 + (g1.g - .45) * .7 + (g2.b - .45) * .5) * (1. - road * .9); dk = mix(smoothstep(.50, .68, g3.g * .6 + g2.b * .4), dk, im);
+  float lie = smoothstep(.07, .44, clamp(ev.y - dot(bs, ev.xz), 0., 1.));                                                 // 1: looked down upon. Towards 0 one looks along the ground: hollows hide behind what is before them, and what lies flat runs together
   float soft = clamp(max(smoothstep(.22, .70, rip + (g1.g - .5) * .35), smoothstep(.15, .45, s3.b + (g1.g - .5) * .2)) + lee, 0., 1.), pr = 0., old = 0.;
   #ifdef DRIFT
     float dw = clamp(vDr.w, 0., 1.), dl = dw * (1. - soft); dk *= 1. - dl * .8; ds *= 1. - dw * .75;
@@ -64,18 +80,25 @@ export const GROUND_MAIN = `
     float md0 = vMw.y * (1. - worn * .8); vec2 ms = (md.x * vMt.xy + md.y * vMt.zw) * md0; ms *= .50 / max(.50, length(ms)) * (1. + .15 * min(length(ms), 2.)); pr = m0.g; old = 1. - vMw.z;
     ds *= 1. - pr * .85; w[0] += pr * 1.2; w[4] -= pr * 2.; w[5] -= pr * 2.; w[3] -= pr * 1.; w[1] -= pr * 1.; float sandy = smoothstep(.35, .85, soft); soft *= 1. - pr * .9 * (1. - sandy); rub *= 1. - pr; // on a dune it is still the sand of the dune
   #endif
+  // ---- on a steep slope of rubble the picture would be drawn out downhill: there it is laid along the slope, in eight directions, each with its own way of reckoning, and where two meet the higher stone wins
+  vec2 g9 = vec2(0.), g8 = vec2(0.); float b9 = 0.;
+  #ifndef RELIEF
+  if (rub > .2) { vec2 o9 = vec2(.0045, 0.), a9 = (texture2D(tSlope, uv + o9).rg + texture2D(tSlope, uv - o9).rg + texture2D(tSlope, uv + o9.yx).rg + texture2D(tSlope, uv - o9.yx).rg) * .25 * inn; float s9 = length(a9) + (g1.b - .5) * .25, u9 = atan(a9.y, a9.x) / .785398 + (g1.g - .5) * .5, i9 = floor(u9 + .5), f9 = u9 - i9, st9 = smoothstep(.42, .46, s9);
+    vec2 na = vec2(cos(i9 * .785398), sin(i9 * .785398)), nb = (i9 + sign(f9 + 1e-5)) * .785398 * vec2(1.); nb = vec2(cos(nb.x), sin(nb.x)); float e9 = max(smoothstep(.40, .5, abs(f9)) * .5, 0.); if (s9 > .56) { g9 = na; g8 = nb; b9 = e9; } else if (s9 > .44) { g9 = na; b9 = .5 * (1. - smoothstep(.44, .56, s9)); } else if (s9 > .32) { g8 = na; b9 = .5 * smoothstep(.32, .44, s9); } g9 *= .40; g8 *= .40; }
+  #endif
   // ---- follow the line of sight into the relief of the soil that rules here
   #ifndef RELIEF
   if (dist < 24. && soft < .9 && cliff < .5) {
     float a = -9., b = -9.; int j = 0; for (int i = 0; i < 6; i++) { if (w[i] > a) { b = a; a = w[i]; j = i; } else if (w[i] > b) b = w[i]; } if (rub > .55) j = 9;
-    bool big = j == 9 || j == 5; if (big || dist < 9.) { float L = float(j), t = j == 9 ? 5. : TILE[j == 9 ? 0 : j], f; vec2 q = p / t, s = spot(L, q, f); float k = abs(f - .5) * 2.; q += shift(s + vec2(step(.5, f), 0.));
-    float D = (j == 9 ? .10 : j == 5 ? .085 : min(uLR[j].x * .55, .020)) * (big ? 1. - smoothstep(9., 24., dist) : 1. - smoothstep(4., 9., dist)) * smoothstep(.0, .5, k) * (j == 9 ? smoothstep(.55, .8, rub) : smoothstep(.02, .22, a - b)) * (1. - soft) * (1. - cliff), H = D / t;
+    bool big = j == 9 || j == 5; if (big || dist < 9.) { float L = float(j), t = j == 9 ? T9 : TILE[j == 9 ? 0 : j], f; vec2 q = (j == 9 ? p + g9 * vWp.y : p) / t, s = spot(L, q, f); float k = abs(f - .5) * 2.; q += shift(s + vec2(step(.5, f), 0.));
+    float D = (j == 9 ? .10 : j == 5 ? .085 : min(uLR[j].x * .55, .020)) * (big ? 1. - smoothstep(9., 24., dist) : 1. - smoothstep(4., 9., dist)) * smoothstep(.0, .5, k) * (j == 9 ? 1. - smoothstep(.0, .25, b9) : 1.) * (j == 9 ? smoothstep(.55, .8, rub) : smoothstep(.02, .22, a - b)) * (1. - soft) * (1. - cliff), H = D / t;
     vec2 gs = bs + ds; float en = ev.y - dot(gs, ev.xz);                                                               // how steeply the eye looks down on the slope it stands on
-    if (D > .002 && en > .02) { vec2 st = ev.xz / max(en, .16) * H; float h0 = uLR[j].y, lod = max(log2(px / t * 1024.) - .5, 0.), n = floor(big ? mix(16., 6., smoothstep(.1, .7, en)) : mix(10., 5., smoothstep(.1, .7, en))), h = 1., hh = 0., ph = 1., pp = 0.; vec2 q0 = q + st * (1. - h0);
+    if (D > .002 && en > .02) { vec2 sw = ev.xz / max(en, .16) * H, st = j == 9 ? sw + g9 * dot(bs, sw) : sw; float h0 = uLR[j].y, lod = max(log2(px / t * 1024.) - .5, 0.), n = floor(big ? mix(16., 6., smoothstep(.1, .7, en)) : mix(10., 5., smoothstep(.1, .7, en))), h = 1., hh = 0., ph = 1., pp = 0.; vec2 q0 = q + st * (1. - h0);
       for (float i = 0.; i < 17.; i++) { hh = textureLod(tLC, vec3(q0 - st * (1. - h), L), lod).a; if (hh >= h || i >= n) break; ph = h; pp = hh; h -= 1. / n; }
-      for (int i = 0; i < 3; i++) { float m = (h + ph) * .5, v = textureLod(tLC, vec3(q0 - st * (1. - m), L), lod).a; if (v >= m) h = m; else ph = m; } p += (q0 - st * (1. - h) - q) * t; } }
+      for (int i = 0; i < 3; i++) { float m = (h + ph) * .5, v = textureLod(tLC, vec3(q0 - st * (1. - m), L), lod).a; if (v >= m) h = m; else ph = m; } p += sw * (h - h0) * t; } }
   }
   #endif
+  lie = mix(lie, 1., clamp(soft * 1.3, 0., 1.)); { float m = mix(.5, .0, lie) * px, a = length(dx), b = length(dy); if (a < m) dx *= m / max(a, 1e-6); if (b < m) dy *= m / max(b, 1e-6); }
   // ---- the soils
   Ly S; S.c = vec3(0.); S.h = 0.; S.s = vec2(0.); S.z = 0.; S.a = 0.;
   if (soft < .995 && cliff < .995) {
@@ -85,7 +108,8 @@ export const GROUND_MAIN = `
       w[i] += l[i].h * .42; m2 = max(m2, w[i]); }
     float ws = 0.; for (int i = 0; i < 6; i++) { float k = max(w[i] - m2 + .13, 0.); if (w[i] < -5. || k <= 0.) continue; ws += k; S.c += l[i].c * k; S.h += l[i].h * k; S.s += l[i].s * k; S.z += l[i].z * k; S.a += l[i].a * k; }
     ws = 1. / max(ws, 1e-4); S.c *= ws; S.h *= ws; S.s *= ws; S.z *= ws; S.a *= ws;
-    if (rub > .01) { Ly a = lay(9., p, dx, dy, 5.); a.c *= .96; S = mixL(S, a, smoothstep(.30, .62, rub + (a.h - .45) * .8)); }
+    if (rub > .01) { float y9 = vWp.y + dot(bs, p - vWp.xz); Ly a = lay(9., p + g9 * y9, dx + g9 * dot(bs, dx), dy + g9 * dot(bs, dy), T9); if (b9 > .01) { Ly a2 = lay(9., p + g8 * y9, dx + g8 * dot(bs, dx), dy + g8 * dot(bs, dy), T9); a = mixL(a, a2, smoothstep(.42, .58, b9 + (a2.h - a.h) * .8)); } a.c *= .96;
+      { float k = (1. - smoothstep(7., 18., dist)) * smoothstep(.16, .40, a.h); if (k > .01) { mat2 R = mat2(.6, .8, -.8, .6); Ly f = lay(8., R * p, R * dx, R * dy, .85); a.c *= mix(1., clamp(dot(f.c, LUM) / .085, .45, 1.7), k * .75); f.s = f.s * R; a.s += f.s * 1.3 * k; a.a *= mix(1., f.a, k * .6); } } /* the skin of the broken stone itself: the big picture is too coarse for a near eye */ S = mixL(S, a, smoothstep(.30, .62, rub + (a.h - .45) * .8)); }
   }
   // ---- wind-sorted sand: ripples of two sizes that fork, turn, die out and begin again
   if (soft > .005) {
@@ -108,7 +132,7 @@ export const GROUND_MAIN = `
     #endif
     S = mixL(S, r, soft);
   }
-  vec3 c = S.c; vec2 ls = S.s * mix(1., .55, smoothstep(10., 70., dist));
+  vec3 c = S.c; vec2 ls = S.s * mix(1., .55, smoothstep(10., 70., dist)) * mix(.16, 1., lie); S.z *= mix(.16, 1., lie); S.a = mix(mix(.90, S.a, .25), S.a, lie); ds *= mix(.38, 1., lie);
   // ---- the grains themselves, for a kneeling eye
   float nk = (1. - smoothstep(1.6, 5.5, dist)) * (1. - cliff);
   if (nk > .01) { float t = .30; mat2 R = mat2(.8, .6, -.6, .8); vec2 q = R * p / t, qx = R * dx / t, qy = R * dy / t; float cl = smoothstep(.3, .7, textureLod(tG, p * .7, 1.).g); vec4 a = textureGrad(tLD, vec3(q, 10.), qx, qy); vec3 b = textureGrad(tLC, vec3(q, 10.), qx, qy).rgb; float k = nk * mix(.35, .95, cl) * (1. - .55 * smoothstep(.55, .85, S.h) * (1. - soft)); ls += unS(a.xy) * R * k * .85; c *= mix(vec3(1.), clamp(b / vec3(.146, .096, .069), .25, 2.2), k * .85); S.a *= mix(1., a.a, k * .6); }
@@ -122,6 +146,11 @@ export const GROUND_MAIN = `
     { float cr = (S.h - .5); vec3 fine = c * mix(1., clamp(.176 / max(dot(c, LUM), .03), .75, 1.5), .5 * (1. - sandy)); c = mix(c, fine * vec3(.86, .85, .84) * (1. + cr * .25), pr * mix(.72, .30, old)); c *= 1. + (m0.b - .5) * .25 * (1. - old); ls *= 1. - pr * .45; ls = ls * (1. + .8 * (1. - pr) * smoothstep(.1, .5, length(ms))) + ms; S.z *= 1. - pr * .7; }
   #endif
   c = mix(vec3(dot(c, LUM)), c, .87) * mix(vec3(1.20, .98, .80), vec3(1.01, .99, .97), smoothstep(.10, .45, (c.r - c.b) / max(c.r, .02))) * mix(.90, .70, dk * (1. - rub));
+  #ifdef STONES
+    St so; so.cov = 0.; so.n = vec3(0.); so.id = vec4(0.); so.r = so.up = 0.; float ssh = 0.; { float full = (1. - soft) * (1. - cliff) * (1. - road * .93) * im, e = min(length(dFdx(p)), length(dFdy(p))) * .6 + .0004, k = smoothstep(7., 12., dist) * (1. - smoothstep(48., 62., dist)), k2 = smoothstep(38., 54., dist) * (1. - smoothstep(170., 230., dist));
+      if (full > .02 && k + k2 > .01) { vec2 d = normalize(ev.xz), sh = normalize(inverseTransformDirection(directionalLights[0].direction, viewMatrix).xz); float t = max((ev.y - dot(bs, ev.xz)) / length(ev.xz), .012), ts = max(tan(clamp(uSunEl, .06, 1.4)) - dot(bs, sh), .05), much = full * clamp(.10 + s1.g * .42 + dk * .30 + rub * .35 + (g1.b - .5) * .9 + (g2.r - .5) * .5, .03, .85), cell = k > k2 ? .17 : .62; much *= max(k, k2);
+        stones(p, d, t, cell, much, e, so); if (so.cov > 0.) { so.n /= so.cov; so.id /= so.cov; so.r /= so.cov; so.up /= so.cov; } if (so.cov < .97 && dist < 130.) ssh = shade(p, sh, ts, cell, much, e * 1.5) * (1. - so.cov) * (1. - smoothstep(95., 130., dist)); } }
+  #endif
   vec2 tot = bs + ds + ls; vec3 N = normalize(vec3(-tot.x, 1., -tot.y));
   // ---- hills: rock ribs and beds, dust on what is flat; the plain runs up to them in its own colours
   float out1 = 1. - im; if (out1 > .01) { float rk = smoothstep(.16, .62, slope + (g1.r - .5) * .16 + (g2.r - .5) * .30), y = vWp.y + (g2.g - .5) * 26. + (g3.r - .5) * 60.; float b = texture2D(tG, vec2(y * .0061, .31)).r * .55 + texture2D(tG, vec2(y * .023, .77)).r * .45; vec3 rc = mix(vec3(.082, .058, .045), vec3(.168, .103, .067), smoothstep(.36, .64, b)); c = mix(c, rc * (.75 + .5 * g1.g), out1 * rk * smoothstep(150., 700., dist) * .9); c = mix(c, c * mix(.80, 1.08, smoothstep(.35, .65, g3.r)), out1); }
@@ -143,6 +172,10 @@ export const GROUND_MAIN = `
   #endif
   sunK = mix(sunK, mix(.80, 1.10, sunK), eve * (1. - cliff)); // the low sun is a wide dim patch in the dust, not a spot
   N = normalize(mix(N, normalize(vec3(-bs.x, 1., -bs.y)), eve * .40) + sw * eve * .16 * (1. - cliff)); // and lights round the grains
+  #ifdef STONES
+    if (so.cov > 0.) { vec3 sn = normalize(vec3(so.n.x - bs.x * so.n.y, so.n.y, so.n.z - bs.y * so.n.y)); vec3 sc = mix(vec3(.105, .080, .064), vec3(.190, .125, .085), so.id.z) * (.55 + .55 * so.id.w); sc = mix(sc, DUST * (.58 + .26 * so.id.z), clamp(smoothstep(.35, .95, sn.y) * .75 + .20 + .35 * (1. - smoothstep(0., .5 * so.r, so.up)), 0., .92)); N = normalize(mix(N, sn, so.cov)); c = mix(c, sc, so.cov); S.a = mix(S.a, .55 + .45 * smoothstep(0., .8 * so.r, so.up), so.cov); sunK = mix(sunK, k1, so.cov); }
+    sunK *= 1. - ssh * .86; S.a *= 1. - ssh * .25;
+  #endif
   gAO = (1. + .30 * eve) * s2.g * mix(1., S.a, .85) * mix(1., .72 + .28 * k1, .6); diffuseColor.rgb = clamp(c, 0., .9); roughnessFactor = .97; metalnessFactor = 0.;
   normal = normalize((viewMatrix * vec4(N, 0.)).xyz); vec3 Nb = normalize(vec3(-bs.x, 1., -bs.y));
   #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1

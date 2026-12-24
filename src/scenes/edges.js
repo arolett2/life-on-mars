@@ -30,6 +30,6 @@ export function fence(lines, { mat, railMat = mat, step = 3.6, post = [0.07, 2.5
     for (let i = 0; i < n; i += every) { const j = Math.min(n, i + every); for (const [h, w] of rails) { a.set(P[i][0], P[i][1] + h, P[i][2]); b.set(P[j][0], P[j][1] + h, P[j][2]); const d = b.clone().sub(a), len = d.length(); bars.push(m.clone().compose(a.clone().addScaledVector(d, 0.5), q.setFromUnitVectors(X, d.normalize()).clone(), s.set(len, w, w))); } }
     const c = new THREE.Mesh(new THREE.BoxGeometry(L + 0.1, high + 4, 0.12), hid); c.position.set((x0 + x1) / 2, high / 2 - 1, (z0 + z1) / 2); c.rotation.y = -Math.atan2(z1 - z0, x1 - x0); c.updateMatrixWorld(true); colliders.push(c);
   }
-  const box = new THREE.BoxGeometry(1, 1, 1); for (const [list, mt] of [[posts, mat], [bars, railMat]]) { const i = new THREE.InstancedMesh(box, mt, list.length); list.forEach((x, k) => i.setMatrixAt(k, x)); i.computeBoundingSphere(); i.castShadow = false; i.receiveShadow = true; group.add(i); }
+  const box = new THREE.BoxGeometry(1, 1, 1); for (const [list, mt] of railMat === mat ? [[[...posts, ...bars], mat]] : [[posts, mat], [bars, railMat]]) { const i = new THREE.InstancedMesh(box, mt, list.length); list.forEach((x, k) => i.setMatrixAt(k, x)); i.computeBoundingSphere(); i.castShadow = false; i.receiveShadow = true; group.add(i); }
   return { group, colliders };
 }

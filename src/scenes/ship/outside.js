@@ -34,7 +34,7 @@ export function createOutside(ctx, S, ship, shell) {
   att.add(stars.object3D, earth.object3D, mars.object3D, esky.object3D, msky.object3D);
   const earthG = earthGround(ctx), tower = launchTower(ctx); att.add(earthG.root, tower.root); tower.root.visible = false; earthG.root.visible = false;
   const plain = createPlain(ctx); att.add(plain.mesh); const seat = createSeatView(ctx, ship, esky, shell); // launch: the real spaceport behind the glass
-  let mode = 'launch', day = 0, skyAlt = -1, drift = 0, fogAt = null, fogAlt = -9, fogL = null; const vis = () => ({ stars: stars.object3D, earth: earth.object3D, mars: mars.object3D, esky: esky.object3D, msky: msky.object3D });
+  let see = -1, seen = -1, mode = 'launch', day = 0, skyAlt = -1, drift = 0, fogAt = null, fogAlt = -9, fogL = null; const vis = () => ({ stars: stars.object3D, earth: earth.object3D, mars: mars.object3D, esky: esky.object3D, msky: msky.object3D });
   const show = (...n) => { for (const [k, o] of Object.entries(vis())) o.visible = n.includes(k); };
   const DAYS = { // where things hang in ship axes: planet direction, angular radius (deg), sun direction, sway
     3: { p: 'earth', dir: V(1, -0.03, 0.36), ang: 13, sun: V(0.46, 0.62, -0.52), face: [12, 20] },
@@ -43,7 +43,7 @@ export function createOutside(ctx, S, ship, shell) {
     402: { p: 'earth', dir: V(1, 0.04, 0.05), ang: 17, sun: V(0.45, 0.45, 0.77), face: [25, 60] },
   };
   function scene(phase, d) {
-    plain.mesh.visible = false; seat.release(); esky.uniforms.uReg.value = phase === 'launch' ? 1 : 0; mode = phase; day = d; drift = 0; skyAlt = -1; earthG.root.visible = tower.root.visible = false; v.u.uK.value = 0;
+    plain.mesh.visible = false; seat.release(); esky.uniforms.uReg.value = phase === 'launch' ? 1 : 0; mode = phase; day = d; see = -1; drift = 0; skyAlt = -1; earthG.root.visible = tower.root.visible = false; v.u.uK.value = 0;
     if (phase === 'launch') { show('esky'); sunL.copy(SUN); esky.set({ sunDir: sunL, altitude: 0, ...LAUNCH_SKY }); if (seat.stage) { seat.take(); return; } tower.root.visible = true; try { tower.env(esky.envMap(ctx.engine)); } catch (err) { console.warn('tower light: ' + err.message); } }
     if (phase === 'reentry') { show('esky'); sunL.set(0.62, 0.36, -0.70).normalize(); esky.set({ sunDir: sunL, altitude: 0.02, ...HOME_SKY }); try { earthG.env(esky.envMap(ctx.engine)); } catch (err) { console.warn('earth light: ' + err.message); } esky.set({ altitude: 330 }); }
     if (phase === 'transit') { const D = DAYS[day] || DAYS[97]; show('stars', ...(D.p ? [D.p] : [])); sunL.copy(D.sun).normalize(); if (D.p) { const P = D.p === 'earth' ? earth : mars, dist = 400; P.object3D.position.copy(D.dir).normalize().multiplyScalar(dist); P.set({ radius: Math.sin(D.ang * Math.PI / 180) * dist, sunIntensity: 6, spin: 0.004 }); P.face?.(D.face[0], D.face[1], D.dir.clone().negate()); } }
@@ -62,7 +62,9 @@ export function createOutside(ctx, S, ship, shell) {
       const sky = mode === 'launch' || mode === 'reentry' ? esky : mode === 'landing' || mode === 'home' ? msky : mode === 'landed' ? plain.sky : null;
       if (mode === 'landed') plain.update(camera, att, 0);
       if (sky) { const a = Math.max(0, S.alt); if (Math.abs(a - skyAlt) > Math.max(0.01, a * 0.004)) { skyAlt = a; sky.set({ altitude: a }); } sky.update(dt, t, camera); res.color.copy(sky.sunColor || c.set(0xffffff)); res.intensity = Math.min(7, sky.sunIntensity ?? 5) * (S.plasma > 0 ? 1 - 0.85 * S.plasma : 1) * (1 - 0.8 * S.dust); if (mode === 'launch' && a < 0.5) res.intensity *= 0.9; }
-      else { stars.update(dt, t, camera); earth.update(dt, t, camera); mars.update(dt, t, camera); res.color.setRGB(1, 0.965, 0.92); res.intensity = day === 97 ? 4 : 5; }
+      else { { // eyes used to a lit cabin or to a sunlit planet see black out there; stars and the Milky Way come slowly when the lamps are off, and a few on the dim flight deck
+          const D = mode === 'transit' ? DAYS[day] || DAYS[97] : null, k = D ? THREE.MathUtils.clamp(Math.max(camera.position.z < -0.1 ? 0.22 : 0, D.p ? 0.03 : 0.30, (S.dark || 0) * (D.p ? 0.7 : 1)), 0, 1) : 1; see += (k - see) * (dt > 0 && dt < 0.5 && see >= 0 ? 1 - Math.exp(-dt / 1.6) : 1); if (Math.abs(see - seen) > 0.004) { seen = see; stars.set({ brightness: see, milkyWay: see }); } }
+        stars.update(dt, t, camera); earth.update(dt, t, camera); mars.update(dt, t, camera); res.color.setRGB(1, 0.965, 0.92); res.intensity = day === 97 ? 4 : 5; }
       earth.set({ sunDir: sunW }); mars.set({ sunDir: sunW });
       earthG.root.visible = mode === 'reentry' && S.alt < 9; if (earthG.root.visible) earthG.root.position.set(0, -(S.alt * 1000 - 20) - 2.2, -(S.range || 0));
       if (mode === 'launch') { const up = S.t > 0 && S.phase === 'ascent'; if (tower.root.visible) tower.update(t, up ? S.alt * 1000 : 0, S.thrust || 0, S.t); if (S.alt > 0.6) tower.root.visible = false; seat.update(dt, t, S); }

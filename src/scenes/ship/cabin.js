@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { applyProbe, basePatch, cloneMaterial } from '../../core/shading.js';
 import { bl, frame, wall, F } from './parts.js';
+import { createDrinkBags } from './drinkbag.js';
 import * as T from '../../lib/story/cabin.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, ZA = V(0, 0, 1);
 
@@ -29,9 +30,14 @@ export function createCabin({ ctx, S, set, scene, ops }) {
       plate(pos, 0.012); const inn = (f) => pos.map((p) => mid.clone().lerp(p, f).addScaledVector(n, -0.012)), o1 = inn(0.86), o2 = inn(0.76); o1.forEach((p, k) => { const q = (k + 1) % o1.length; plate([p, o1[q], o2[q], o2[k]], 0.012); }); // a raised frame, so it reads as a pressing and not as card
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.computeVertexNormals(); const uv = []; for (let k = 0; k < P.length; k += 3) uv.push(P[k + 1], P[k + 2] + P[k]); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); const m = new THREE.Mesh(geo, steel); m.castShadow = m.receiveShadow = true; m.name = 'NC_w_x_shutter' + i; g.add(m); g.position.copy(hinge); g.visible = false; set.root.add(g); petals.push({ g, axis, k: 0, i }); } }
   // water: a ball that bends the room upside down, the way a drop does
-  const wetM = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.03, metalness: 0 }); wetM.onBeforeCompile = function (sh, r) { basePatch.call(this, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+  const wetM = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.02, metalness: 0 }); wetM.onBeforeCompile = function (sh, r) { basePatch.call(this, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
 #ifdef USE_ENVMAP
-    { vec3 vd = normalize(vViewPosition); float c = clamp(dot(normal, vd), 0.0, 1.0); vec3 side = normal - vd * c; vec3 dv = normalize(-vd - side * 1.75); vec3 dw = normalize(inverseTransformDirection(dv, viewMatrix)); vec3 e = textureCubeUV(envMap, dw, 0.04).rgb * envMapIntensity; float f = 0.02 + 0.98 * pow(max(1.0 - c, 0.0), 5.0); outgoingLight += e * (1.0 - f) * vec3(0.90, 0.96, 0.98) * mix(1.0, 0.55, smoothstep(0.75, 1.0, length(side))); }
+    { // a ball of water is a thick lens: the ray bends going in and coming out, and what lies behind stands on its head
+      vec3 vd = normalize(vViewPosition); float c = clamp(dot(normal, vd), 0.0, 1.0); vec3 side = normal - vd * c; float b = min(length(side), 0.999), dev = 2.0 * (asin(b) - asin(b / 1.333)); vec3 dv = normalize(-vd * cos(dev) - side / max(b, 1e-3) * sin(dev)), dw = normalize(inverseTransformDirection(dv, viewMatrix));
+      #ifdef BOX_PROJ
+        dw = boxProj(dw);
+      #endif
+      vec3 e = textureCubeUV(envMap, dw, 0.0).rgb * envMapIntensity; float f = 0.02 + 0.98 * pow(1.0 - c, 5.0); outgoingLight += e * (1.0 - f) * vec3(0.93, 0.975, 0.985) * mix(1.0, 0.70, smoothstep(0.90, 1.0, b)); }
 #endif
 #include <opaque_fragment>`); }; wetM.customProgramCacheKey = () => 'waterball';
   const wetG = new THREE.IcosahedronGeometry(1, 5);
@@ -66,7 +72,7 @@ export function createCabin({ ctx, S, set, scene, ops }) {
   function eat(i) { eaten |= 1 << i; story.set?.('cabin.food', eaten); const c = POUCH[i]; without(pouchG, gone()); const g = lift(pouchG, i, c, 0.12), id = 'bag' + pid++; sfx('cloth', { vol: 0.7, pos: g });
     const b = body(g, { id, r: 0.07, name: 'empty bag', snd: 'cloth', own: true, push: 0.55, e: 0.2, free: true }); b.vel.set(-0.1, 0, 0); toMouth(b, 1.0, () => { const t0 = clock; let gulp = 0; const f = () => { const k = (clock - t0) / 2.6, m = cam().addScaledVector(fwd(), 0.24).add(V(0, -0.135, 0).applyQuaternion(engine.camera.quaternion)); g.position.copy(m); g.scale.set(1 - 0.68 * clamp(k, 0, 1), 1, 1); if (k > gulp * 0.33) { gulp++; sfx('pour', { vol: 0.25, rate: 1.3 }); } if (k < 1) return after(0, f); b.busy = false; b.vel.copy(fwd()).multiplyScalar(0.12).add(V(0, -0.05, 0)); b.spin.set(0.3, 0.6, 0.2); say(T.ATE[i]); if (++said.bags % 3 === 2) after(9, () => mg(turnOf('empty', T.EMPTY))); }; f(); }); }
   function water() { if (wets >= 4) { say('Four is enough. They follow you about.'); return; } wets++; const g = new THREE.Group(), m = new THREE.Mesh(wetG, wproto.material); g.add(m); m.castShadow = true; g.position.set(-0.62, 1.185, 4.77); scene.add(g); sfx('pour', { vol: 0.35, pos: g }); const R = 0.026 + Math.random() * 0.008, id = 'wet' + pid++; let age = 0;
-    const b = body(g, { id, r: R, name: 'water', label: 'Drink', own: true, snd: 'drip', hitSnd: 'drip', e: 0.12, free: false, use: (b2) => { toMouth(b2, 0.55, () => { sfx('pour', { vol: 0.3, rate: 1.5 }); wets--; drop(b2); say(turnOf('drink', T.DRINK)); }); }, tick: (b2, dt) => { b2.wob = Math.max(0.05, (b2.wob ?? 1) * Math.exp(-dt * 0.35)); const w = b2.wob * 0.13, q = clock * 9.5; m.scale.set(R * (1 + w * Math.sin(q)), R * (1 + w * Math.sin(q + 2.1)), R * (1 + w * Math.sin(q + 4.2))); const p = g.position; if (p.x < -0.93 && Math.abs(p.z - 4.5) < 0.5 && p.y > 1.15 && p.y < 1.7) { wets--; drop(b2); soak(); } } });
+    const b = body(g, { id, r: R, name: 'water', label: 'Drink', own: true, snd: 'drip', hitSnd: 'drip', e: 0.12, free: false, use: (b2) => { toMouth(b2, 0.55, () => { sfx('pour', { vol: 0.3, rate: 1.5 }); wets--; drop(b2); say(turnOf('drink', T.DRINK)); }); }, tick: (b2, dt) => { b2.wob = Math.max(0.12, (b2.wob ?? 1) * Math.exp(-dt * 0.35)); const w = b2.wob * 0.13, q = clock * 9.5; m.scale.set(R * (1 + w * Math.sin(q)), R * (1 + w * Math.sin(q + 2.1)), R * (1 + w * Math.sin(q + 4.2))); const p = g.position; if (p.x < -0.93 && Math.abs(p.z - 4.5) < 0.5 && p.y > 1.15 && p.y < 1.7) { wets--; drop(b2); soak(); } } });
     m.scale.setScalar(0.001); const f = () => { age += 1 / 60; const k = clamp((clock - t0) / 1.1, 0, 1); m.scale.setScalar(R * (0.05 + 0.95 * k)); g.position.y = 1.165 + R * k + 0.01; if (k < 1) return after(0, f); b.free = true; b.wob = 1; b.vel.set(0.10 + Math.random() * 0.04, 0.05, 0.05 - Math.random() * 0.1); }, t0 = clock; f(); void age; }
   function soak() { if (watered) return false; watered = true; story.set?.('cabin.watered', S.day); sfx('pour', { vol: 0.3 }); mg(T.TOMATO.water); return true; }
   function waterPlants() { if (watered) { mg(T.TOMATO.again); return; } // five drops out of the tube, one for each bag of roots
@@ -81,18 +87,22 @@ export function createCabin({ ctx, S, set, scene, ops }) {
   async function log() { const L = T.LOG[S.day]; if (!L) return say('Orbit nominal. The rest of the page is empty.'); const mine = store.get('log', {}); sfx('switch_8', { vol: 0.5 }); const tk = clock; const doc = () => ui.document({ title: L.title, html: `<p>${S.day === 214 && story.flag?.('landing.site') === 'apron' ? T.APRON : L.text}</p>` + (mine[S.day] ? `<p><i>${mine[S.day]}</i></p>` : '') }); await doc(); if (!mine[S.day] && flying()) ops.card.show({ id: 'log', title: T.LOG_ASK.title, options: [...L.add, T.LOG_ASK.none], sec: 14, pick: (i) => { if (i > 2) return; mine[S.day] = L.add[i]; store.set('log', mine); [0, 0.12, 0.2, 0.34, 0.41, 0.55].forEach((d) => after(d, () => sfx('switch_8', { vol: 0.35 }))); after(0.7, () => say(L.add[i], 'Ship log')); } }); void tk; }
   function turning() { const L = ['earth', 'mars', 'sun'].filter((k) => ops.sees(k)); L.push('back'); sfx('switch_8', { vol: 0.5 }); ops.card.show({ id: 'turn', title: T.TURN.title, options: L.map((k) => T.TURN[k]), sec: 14, pick: (i) => { sfx('relay'); ops.pointAt(L[i]); } }); }
 
-  // tea for two: a pouch out of the row for Marguerite's hands, and the one she gives you
-  const copyPouch = (i) => lift(pouchG, POUCH[i], 0.103);
-  function adopt(g, { name, label }) { let left = 3; const b = body(g, { id: 'tea' + pid++, r: 0.06, name, label, own: true, snd: 'cloth', push: 0.4, e: 0.2, free: true, use: () => b.sip() }); b.sip = () => { if (b.busy) return; const m0 = V(0, -0.075, 0); toMouth(b, 0.9, () => { const t0 = clock; sfx('pour', { vol: 0.25, rate: 1.4 }); const f = () => { const k = (clock - t0) / 1.4; g.position.copy(cam().addScaledVector(fwd(), 0.2).add(V(0, -0.11, 0).add(m0.clone().multiplyScalar(0.3)).applyQuaternion(engine.camera.quaternion))); if (k < 1) return after(0, f); left--; g.scale.x = 0.4 + 0.2 * left; b.busy = false; b.vel.copy(fwd()).multiplyScalar(0.10).add(V(0, -0.07, 0)); b.spin.set(0.1, 0.35, 0.1); if (!left) { b.label = null; b.name = 'empty bag'; b.use = null; } }; f(); }); }; return b; }
+  // tea for two: two silver bags wait in a band under the shelf; Marguerite takes them, and one of them is for you
+  const bags = createDrinkBags(), PLACE = [V(1.052, 1.185, 3.655), V(1.052, 1.185, 3.545)], tea = PLACE.map((p) => { const g = bags.make(); g.position.copy(p); g.rotation.set(0, -Math.PI / 2, 0); g.name = 'teabag'; scene.add(g); return g; });
+  const takeTea = (i) => { tea[i].visible = false; const g = bags.make(); g.position.copy(tea[i].position); g.quaternion.copy(tea[i].quaternion); scene.add(g); if (K) applyProbe(g, K.probes.find(([z]) => z === 'w')[1]); return g; };
+  const atLips = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), 1.55).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), Math.PI)); // the straw towards the mouth, the bag low in front, the label up
+  function adopt(g, { name, label }) { let left = 3; const b = body(g, { id: 'tea' + pid++, r: 0.06, name, label, own: true, snd: 'cloth', push: 0.4, e: 0.2, free: true, use: () => b.sip() }), hold = (k, q0) => { const c = engine.camera.quaternion; g.position.copy(cam().add(V(0.030, -0.108, -0.285).applyQuaternion(c))); g.quaternion.slerpQuaternions(q0, qd.copy(c).multiply(atLips), k); };
+    b.sip = () => { if (b.busy) return; b.busy = true; const a = g.position.clone(), q0 = g.quaternion.clone(), t0 = clock, d0 = g.scale.z, f = () => { const k = clamp((clock - t0) / 1.0, 0, 1), s = k * k * (3 - 2 * k), u = clamp((clock - t0 - 1.0) / 1.5, 0, 1); hold(s, q0); g.position.lerpVectors(a, g.position.clone(), s); g.scale.z = d0 + ((0.1 + 0.3 * (left - 1)) - d0) * u; if (k >= 1 && !b.heard) { b.heard = true; sfx('pour', { vol: 0.25, rate: 1.4 }); } if (u < 1) return after(0, f); left--; b.busy = b.heard = false; b.vel.copy(fwd()).multiplyScalar(0.10).add(V(0, -0.03, 0)); b.spin.set(0.1, 0.35, 0.1); if (!left) { b.label = null; b.name = 'empty bag'; b.use = null; } }; f(); }; return b; } // three sips, and it goes flat
 
   const ball = { b: null }, api = {
-    copyPouch, adopt, clock: () => clock,
+    takeTea, TEA: PLACE, adopt, clock: () => clock,
     bind(k) {
       K = k; said.bags = 0; wproto = new THREE.Mesh(wetG, wetM); wproto.visible = false; scene.add(wproto); applyProbe(wproto, K.probes.find(([z]) => z === 'w')[1]);
       for (const g of [ballG, torchG, bookG, ...petals.map((p) => p.g)]) g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       sort(tomG, (b) => TOM.push(b.getCenter(V(0, 0, 0))) - 1); // the band across a shelf belongs to no bag and stays
       sort(pouchG, (b) => { if (b.max.z - b.min.z > 0.2) return -1; b.getCenter(tmp); let k = 0; POUCH.forEach((c, i) => { if (Math.hypot(c.y - tmp.y, c.z - tmp.z) < Math.hypot(POUCH[k].y - tmp.y, POUCH[k].z - tmp.z)) k = i; }); return k; });
       for (const { m } of full(pouchG)) if (m.material.name.startsWith('art_')) { const p = m.geometry.attributes.position, q = m.geometry.attributes.normal; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + q.getX(i) * 0.0035, p.getY(i) + q.getY(i) * 0.0035, p.getZ(i) + q.getZ(i) * 0.0035); p.needsUpdate = true; } // the bulge of the bag came through its label
+      tea.forEach((g) => applyProbe(g, K.probes.find(([z]) => z === 'w')[1]));
       ball.b = body(ballG, { id: 'ball', r: 0.08, name: 'ball', e: 0.72, push: 0.95, snd: 'cloth', hitSnd: 'step_carpet' }); body(torchG, { id: 'torch', r: 0.05, name: 'torch', e: 0.4, push: 0.6, snd: 'click', hitSnd: 'tool_drop', pull: V(1, 0, 0) }); body(bookG, { id: 'book', r: 0.07, name: 'rule book', e: 0.15, push: 0.5, snd: 'paper', pull: V(0, 1, 0) });
       const ok = (z) => () => flying() && (!z || Math.abs(player.pos.z - z) < 2);
       POUCH.forEach((p, i) => ops.spot({ id: 'food' + i, pos: V(1.10, p.y, p.z), wide: 4, range: 1.5, usable: () => flying() && !taken(i) && !bodies.some((b) => b.busy), label: () => T.FOOD[i], use: () => eat(i) }));
@@ -112,7 +122,7 @@ export function createCabin({ ctx, S, set, scene, ops }) {
       if (phase === 'launch') { story.set?.('cabin.food', null); story.set?.('cabin.tomatoes', null); story.set?.('cabin.watered', null); hits = 0; } eaten = story.flag?.('cabin.food') || 0; tomGone = (story.flag?.('cabin.tomatoes') || []).slice(); watered = false;
       const w = story.flag?.('cabin.watered'); if (phase === 'transit' && w && w !== day && tomGone.length) { tomGone.pop(); story.set?.('cabin.tomatoes', tomGone.slice()); story.set?.('cabin.watered', null); after(16, () => mg(T.TOMATO.grown)); }
       if (K) { without(pouchG, gone()); without(tomG, tomGone); }
-      shut = 0; for (const p of petals) { p.k = p.to = 0; p.g.visible = false; } S.shade = 0;
+      tea.forEach((g) => { g.visible = true; }); shut = 0; for (const p of petals) { p.k = p.to = 0; p.g.visible = false; } S.shade = 0;
       if (phase === 'transit' && ball.b) { const b = ball.b; b.free = true; b.g.position.set(...({ 3: [0.12, 1.42, 5.15], 97: [0.25, 1.75, 4.9], 201: [-0.1, 1.2, 5.6], 402: [0.1, 1.5, 5.2] }[day] || [0.1, 1.4, 5])); b.vel.set(0.012, 0.01, -0.02); b.spin.set(0.12, 0.2, 0.05); }
     },
     update(dt, t) { clock += dt; const due = timers; timers = []; for (const w of due) if (clock >= w.at) w.fn(); else timers.push(w);
@@ -120,7 +130,7 @@ export function createCabin({ ctx, S, set, scene, ops }) {
       let sh = 0; for (const p of petals) { const to = p.to || 0; if (p.k !== to) { p.k = clamp(p.k + Math.sign(to - p.k) * dt / 1.15, 0, 1); } p.g.visible = p.k > 0.001; if (p.g.visible) { const s = p.k * p.k * (3 - 2 * p.k); p.g.quaternion.setFromAxisAngle(p.axis, (p.i < 6 ? -1 : 1) * (1 - s) * 2.35); } sh += p.k / 7; } S.shade = sh;
       if (S.fanK > 0.02) { spun = (spun + dt * 21 * S.fanK) % 6.2832; fanG.quaternion.copy(fanG.userData.q0).multiply(qd.setFromAxisAngle(ZA, spun)); } void t; void eu; },
     settle() {}, shutters, bodies: () => bodies, T, eat, water, pick, snap, turning, log, waterPlants, get tomatoes() { return TOM; },
-    dispose() { steel.dispose(); wetM.dispose(); wetG.dispose(); petals.forEach((p) => p.g.children[0].geometry.dispose()); if (photo) { photo.t.dispose(); photo.m.geometry.dispose(); photo.m.material.dispose(); } },
+    dispose() { bags.dispose(); steel.dispose(); wetM.dispose(); wetG.dispose(); petals.forEach((p) => p.g.children[0].geometry.dispose()); if (photo) { photo.t.dispose(); photo.m.geometry.dispose(); photo.m.material.dispose(); } },
   };
   void bl; return api;
 }

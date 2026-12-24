@@ -18,7 +18,7 @@ export const NOZZLES = [...[0, 1, 2, 3, 4].map((k) => { const a = (72 * k + 18) 
 
 // The flame lights the pad, the tower and its own vehicle as a tall glowing column, not a point: diffuse from four places along it (facet normals, wrapped, so skin panels do not turn into scales), one highlight from the nearest point.
 export const FLAME = { uFlA: { value: new THREE.Vector3(0, 6, -190) }, uFlB: { value: new THREE.Vector3(0, 0, -190) }, uFlC: { value: new THREE.Vector3() } };
-function flameLit(root) {
+export function flameLit(root) {
   const seen = new Set(); root.traverse((o) => { const m = o.isMesh && o.material; if (!m || !m.isMeshStandardMaterial || seen.has(m)) return; seen.add(m); const prev = m.onBeforeCompile, key = m.customProgramCacheKey?.() || ''; if (key.startsWith('flame-')) return; // the library's materials outlive the stage: a second flight finds them done already, and twice does not compile
     m.onBeforeCompile = function (s, r) { prev.call(this, s, r); if (s.fragmentShader.includes('uniform vec3 uFlA')) return; /* shared materials outlive the scene: once is enough, however often he steps out and back in */ Object.assign(s.uniforms, FLAME); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uFlA, uFlB, uFlC;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #ifdef USE_FOG

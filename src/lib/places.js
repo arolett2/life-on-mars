@@ -32,8 +32,9 @@ export const PLACES = {
     nodes: {
       west: [-11.5, -5], hall: [3, -11], cafe: [1.6, -4.6], aisle: [1.2, -8.6], bench: [2.5, -14.8], wall: [3.4, -16.2], queue: [8, -13.2], front: [10.4, -13.2], side: [10.4, -11.4], north: [11.2, -10.1], round: [14, -10.4], suitdoor: [18.4, -12.8, 0, 'Suit room', { to: { east: 'Hall' } }], east: [16.2, -12.6], suit: [23.4, -13.7], suitout: [27.5, -14.1], walkdoor: [27.5, -16, 0, 'Walkway', { to: { suit: 'Suit room' } }], walk: [27.5, -20], walkend: [27.5, -67.5, 0, 'Apron', { to: { walk: 'Walkway' } }], line1: [27.5, -78], line2: [-20.5, -160],
       ramp: [-20.5, -182], lift: [-20.5, -187.2, 0.13, 'Crew lift'], top: [-20.5, -187.2, 78], deck: [-20.5, -190, 78], arm: [-15.6, -190, 78, 'Crew arm'], white: [-7, -190, 78, 'White room'],
+      seven: [160, -286.6, 3.2, 'Pad 7'], causeway: [116, -273.5, 1.6, 'Causeway'], shore: [84, -264, 0.05], corner: [70, -262], tanks: [40, -262], apron: [36, -215], mid: [40, -150],
     },
-    links: ['cafe aisle hall bench wall', 'west hall queue front side north round east suitdoor suit suitout walkdoor walk walkend line1 line2 ramp lift top deck arm white'], lifts: [{ low: 'lift', high: 'top', r: 1.5 }],
+    links: ['seven causeway shore corner tanks apron mid line1', 'cafe aisle hall bench wall', 'west hall queue front side north round east suitdoor suit suitout walkdoor walk walkend line1 line2 ramp lift top deck arm white'], lifts: [{ low: 'lift', high: 'top', r: 1.5 }],
     goals: { teo: { label: 'Teo Brandt', exact: [12.62, -13.12, 0], near: 'front', stand: true }, ship: { label: 'Perihelion', exact: [-4.5, -190, 78], near: 'white' } },
     goal: (f) => (f.returned ? ['teo'] : !f['case.have'] && !gone(f) && !f['case.locker'] ? ['teo'] : ['ship']),
   },

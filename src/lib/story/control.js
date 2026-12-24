@@ -88,7 +88,7 @@ export const CALLS = {
     { t: 'What is the weather at Concord Field?', a: [['priya', 'Dust in the south, clear at the field. No rain. I hardly know what to say.']] },
     { t: 'Anything we should know?', a: [['ruth', 'From here on it is their field and their voice. Be polite. We were not, the first time.']], set: 'desk.ruth' }, { t: bye, a: [['danny', 'Here. It is night. There are three of us and one biscuit.']] }] },
   402: { real: 8, wait: 7, title: 'Port Meridian, four seconds away', q: [
-    { t: 'Is it raining?', a: [['priya', 'It is. I have stopped apologising. I have put it on the invitation.']] },
+    { t: 'Is it raining?', a: [['priya', 'No. Clear, and no wind at all. I keep checking. I do not know where to put my hands.']] },
     { t: 'Does anybody remember us?', a: [['danny', 'I have a photograph of you on my desk. It is mostly Marguerite\'s hand.']] },
     { t: 'Dr Mensah, how heavy will I be?', a: [['osei', 'As heavy as before. It will feel like twice that. I will bring an apple.']] }, { t: bye, a: [['ruth', 'We are here. You are nearly here too.']] }] },
 };

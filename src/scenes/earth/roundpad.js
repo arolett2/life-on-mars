@@ -1,0 +1,36 @@
+// Pad seven of Port Meridian: a round deck of concrete on the north-eastern shore, for ships that come home standing on their tails. The hall sees it through its windows, the ship comes down on it (scenes/reentry), and one can walk to it.
+// A drum with a sloping collar, standing a little over the dunes; a ring of lamps, a painted ring and number, and a causeway that runs down to the main apron.
+import * as THREE from 'three';
+import { softLamps } from '../launch/lamps.js';
+import { cloneMaterial } from '../../core/shading.js';
+export const PAD = [178, -292, 21], PADY = 3.2, ROAD = [[178, -292], [74, -261], 4.2]; /* between the columns of the northern tank and the street lamp */ // middle and radius; height of the deck; from the deck to the edge of the apron, half its width
+const TAU = Math.PI * 2, smooth = THREE.MathUtils.smoothstep;
+// height of the causeway at a place, -9 beside it; wide: metres to add on both sides
+export function roadAt(x, z, wide = 0) { const [[x0, z0], [x1, z1], h] = ROAD, L = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / L, dz = (z1 - z0) / L, d = (x - x0) * dx + (z - z0) * dz, o = Math.abs((z - z0) * dx - (x - x0) * dz); return d < PAD[2] || d > L + 2 || o > h + wide ? -9 : 0.03 + (PADY - 0.03) * (1 - smooth((d - PAD[2] - 0.6) / (L - PAD[2] - 0.6), 0.05, 0.96)); }
+
+export function createRoundPad(ctx, { material, glow = 1 } = {}) {
+  const group = new THREE.Group(), own = [], keep = (x) => (own.push(x), x), [X, Z, R] = PAD; group.name = 'round pad'; let s = 71; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const add = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(keep(g), m); o.position.set(x, y, z); o.castShadow = false; o.receiveShadow = true; group.add(o); return o; };
+  // the drum: collar, kerb, deck
+  const drum = new THREE.LatheGeometry([[R + 6.5, -4], [R + 3.4, PADY - 1.1], [R + 1.5, PADY - 0.5], [R + 1.5, PADY + 0.02], [R + 1.42, PADY + 0.16], [R + 0.9, PADY + 0.16], [R + 0.84, PADY], [R * 0.5, PADY], [0, PADY]].map(([a, b]) => new THREE.Vector2(a, b)), 96); drum.normalizeNormals(); { const p = drum.attributes.position, u = drum.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i), p.getZ(i)); } // (the profile turns downwards on the outside, so its faces look out)
+  const side = keep(cloneMaterial(material)); /* a plain clone() copies the textures of the concrete as text, and the deck is black */ side.side = THREE.DoubleSide; add(drum, side, X, 0, Z);
+  // the causeway: a ramp with sloping sides
+  { const [[x0, z0], [x1, z1], h] = ROAD, L = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / L, dz = (z1 - z0) / L, nx = -dz, nz = dx, P = [], U = [], I = [], n = 24; for (let i = 0; i <= n; i++) { const k = i / n, d = R + 0.6 + (L - R - 0.6) * k, y = 0.03 + (PADY - 0.03) * (1 - smooth(k, 0.05, 0.96)), x = x0 + dx * d, z = z0 + dz * d; for (const [o, q] of [[-h - 4.5, -3], [-h, y], [h, y], [h + 4.5, -3]]) { P.push(x + nx * o, q < -1 ? Math.min(q, y - 2.4) : q, z + nz * o); U.push(x + nx * o, z + nz * o); } if (i < n) for (let j = 0; j < 3; j++) { const a = i * 4 + j, b = a + 4; I.push(a, a + 1, b, a + 1, b + 1, b); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); add(g, side); }
+  // paint, scorch and rubbed-off rings, drawn once
+  const art = ctx.mats.canvas(1024, 1024, (g, W) => { const c = W / 2, k = c / R; g.clearRect(0, 0, W, W); g.translate(c, c);
+    const burn = g.createRadialGradient(0, 0, 0, 0, 0, 15 * k); burn.addColorStop(0, 'rgba(24,20,17,.80)'); burn.addColorStop(0.35, 'rgba(26,22,19,.62)'); burn.addColorStop(0.7, 'rgba(30,26,22,.28)'); burn.addColorStop(1, 'rgba(30,26,22,0)');
+    g.strokeStyle = 'rgba(226,222,208,.92)'; g.lineWidth = 0.7 * k; g.beginPath(); g.arc(0, 0, 18.6 * k, 0, 7); g.stroke(); g.strokeStyle = 'rgba(214,150,28,.92)'; g.lineWidth = 0.45 * k; g.beginPath(); g.arc(0, 0, 9 * k, 0, 7); g.stroke(); g.fillStyle = 'rgba(226,222,208,.92)'; for (let i = 0; i < 4; i++) { g.save(); g.rotate(i * Math.PI / 2 + Math.PI / 4); g.fillRect(10.4 * k, -0.35 * k, 6.6 * k, 0.7 * k); g.restore(); }
+    g.save(); g.rotate(-0.62); g.font = `700 ${6 * k}px "Oswald","DIN Condensed","Arial Narrow",Arial,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('7', 0, 14 * k); g.restore();
+    g.fillStyle = burn; g.fillRect(-c, -c, W, W); for (let i = 0; i < 420; i++) { const a = rnd() * TAU, r0 = (1.5 + 7 * rnd()) * k, r1 = r0 + (2 + 9 * rnd()) * k; g.strokeStyle = `rgba(${rnd() < 0.3 ? '190,182,168' : '22,18,15'},${0.03 + 0.10 * rnd()})`; g.lineWidth = (0.05 + 0.5 * rnd() ** 2) * k; g.beginPath(); g.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); g.lineTo(Math.cos(a + 0.03) * r1, Math.sin(a + 0.03) * r1); g.stroke(); }
+    g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(0,0,0,${0.15 + rnd() * 0.5})`; g.beginPath(); g.arc((rnd() - 0.5) * W, (rnd() - 0.5) * W, (0.02 + 0.25 * rnd() ** 3) * k, 0, 7); g.fill(); } });
+  const tex = keep(new THREE.CanvasTexture(art)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; const pm = keep(new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.86, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -14 })); pm.name = 'round pad paint'; const paint = add(new THREE.CircleGeometry(R, 72).rotateX(-Math.PI / 2), pm, X, PADY + 0.006, Z); paint.renderOrder = 2;
+  // lamps: a housing each, and the light itself as a soft point that never blinks
+  const P = [], C = [], N = 32, warm = [60, 46, 27], M = new THREE.Matrix4(), box = keep(new THREE.CylinderGeometry(0.16, 0.2, 0.34, 10).translate(0, 0.17, 0)), hm = ctx.mats.getMat('metal_dark'); const list = []; for (let i = 0; i < N; i++) { const a = i / N * TAU; list.push([X + Math.cos(a) * (R + 1.15), PADY + 0.16, Z + Math.sin(a) * (R + 1.15), warm]); }
+  { const [[x0, z0], [x1, z1], h] = ROAD, L = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / L, dz = (z1 - z0) / L; for (let d = R + 7; d < L; d += 11) { const k = (d - R - 0.6) / (L - R - 0.6), y = 0.03 + (PADY - 0.03) * (1 - smooth(k, 0.05, 0.96)); for (const o of [-1, 1]) list.push([x0 + dx * d - dz * o * (h - 0.3), y, z0 + dz * d + dx * o * (h - 0.3), [10, 18, 60]]); } }
+  const posts = new THREE.InstancedMesh(box, hm, list.length); list.forEach(([x, y, z, c], i) => { posts.setMatrixAt(i, M.makeTranslation(x, y, z)); P.push(x, y + 0.16, z); C.push(...c.map((v) => v * glow)); }); posts.computeBoundingSphere(); group.add(posts);
+  const lamps = softLamps(P, C, ctx.engine, 'pad lamps', { far: 2e6, soft: 70, size: 0.3 }); group.add(lamps.object3D); lamps.object3D.userData.noCollide = true;
+  // what one can stand on
+  const hide = new THREE.MeshBasicMaterial({ visible: false }), colliders = group.children.slice(0, 2).map((o) => { const m = new THREE.Mesh(o.geometry, hide); m.position.copy(o.position); m.updateMatrixWorld(true); m.name = 'COL_pad7'; return m; });
+  return { group, lamps, colliders, paint: pm, side, update() { lamps.update(); }, dispose() { own.forEach((o) => o.dispose()); lamps.dispose(); posts.dispose(); hide.dispose(); } };
+}

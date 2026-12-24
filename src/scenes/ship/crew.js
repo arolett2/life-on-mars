@@ -32,7 +32,8 @@ export function createCrew({ ctx, S, set, scene, ops, things }) {
   const look = (t, sec = 3) => { gaze = t; gazeT = sec; if (p) p.lookAt(t === 'you' ? null : t || false); };
 
   // ------------------------------------------------------------- hands in the seat
-  const rest = (s, sec = 0.8) => act.reach(s, { pos: ARM[s], f: [s === 'L' ? 0.05 : -0.05, -0.10, -1], t: [s === 'L' ? 1 : -1, 0, 0], pole: [s === 'L' ? 0.22 : -0.22, -0.92, 0.35], kind: 'palm', curl: 'hold' }, sec, { lift: 0.03 }), drift = (s, sec = 2.2) => act.reach(s, { bone: 'Spine2', pos: [s === 'L' ? 0.215 : -0.215, s === 'L' ? -0.10 : -0.14, s === 'L' ? 0.36 : 0.33], f: [s === 'L' ? -0.30 : 0.30, 0.02, 0.95], t: [s === 'L' ? -0.72 : 0.72, 0.66, -0.2], pole: [s === 'L' ? 0.2 : -0.2, -0.92, 0.35], kind: 'palm', curl: 'rest', sway: true }, sec, { lift: 0 }), idle = (s, sec) => (S.acc.length() < 0.8 ? drift(s) : rest(s, sec));
+  const UPAHEAD = V(0.45, 1.75, -3), ahead = () => (lying > 0.3 ? UPAHEAD : AHEAD); let lying = 0; const LM = new THREE.Matrix4(), LQ = Q(), lay = (s, b) => { const g = s === 'L' ? 1 : -1, a = ARM[s], r = (x, y, z) => V(x, y, z).applyQuaternion(LQ).toArray(); b.pos = V(a[0] - SEAT.x, a[1] - 0.012, a[2]).applyMatrix4(LM).add(V(SEAT.x, 0, 0)).toArray(); b.f = r(g * 0.05, -0.10, -1); b.t = r(g, 0, 0); b.pole = r(g * 0.22, -0.92, 0.35); return b; }, lyRest = (s, sec) => { const h = act.reach(s, lay(s, { kind: 'palm', curl: 'hold' }), sec, { lift: 0.02 }); h.b.couch = s; return h; }; // on the armrests of a seat that is going over on its back
+  const rest = (s, sec = 0.8) => lying > 0.01 ? lyRest(s, sec) : act.reach(s, { pos: ARM[s], f: [s === 'L' ? 0.05 : -0.05, -0.10, -1], t: [s === 'L' ? 1 : -1, 0, 0], pole: [s === 'L' ? 0.22 : -0.22, -0.92, 0.35], kind: 'palm', curl: 'hold' }, sec, { lift: 0.03 }), drift = (s, sec = 2.2) => act.reach(s, { bone: 'Spine2', pos: [s === 'L' ? 0.215 : -0.215, s === 'L' ? -0.10 : -0.14, s === 'L' ? 0.36 : 0.33], f: [s === 'L' ? -0.30 : 0.30, 0.02, 0.95], t: [s === 'L' ? -0.72 : 0.72, 0.66, -0.2], pole: [s === 'L' ? 0.2 : -0.2, -0.92, 0.35], kind: 'palm', curl: 'rest', sway: true }, sec, { lift: 0 }), idle = (s, sec) => (S.acc.length() < 0.8 ? drift(s) : rest(s, sec));
   const brace = (s, sec = 0.8) => act.reach(s, { bone: s + ' Thigh', pos: [s === 'L' ? 0.0 : 0.0, -0.30, 0.095], f: [s === 'L' ? -0.35 : 0.35, -0.94, 0.05], t: [s === 'L' ? -0.9 : 0.9, -0.3, 0], pole: [s === 'L' ? 0.8 : -0.8, -0.4, -0.4], kind: 'palm', curl: 'hold' }, sec, { lift: 0.04 });
   const touch = (s, pos, n, sec = 0.7, o = {}) => { const f = V(...(pos.toArray ? pos.toArray() : pos)).sub(shoulder(s)).normalize().addScaledVector(n, -0.9).normalize(); return act.reach(s, { pos, f: f.toArray(), t: [s === 'L' ? 0.75 : -0.75, 0.66, 0], pole: [s === 'L' ? 0.7 : -0.7, -0.7, -0.2], kind: 'tip', ...o }, sec, { lift: 0.06 }); };
   const shoulder = (s) => { const i = p.ix[s + ' UpperArm'], b = p.bones[i]; return b.getWorldPosition(V()); };
@@ -72,11 +73,14 @@ export function createCrew({ ctx, S, set, scene, ops, things }) {
     stage: { in() { rest('L', 0.35); rest('R', 0.35); look(V(0.35, 1.3, -2.6), 12); } },
     second: { in() { run('second', async () => { await wait(2.0); look('you', 2.4); await wait(2.4); look(V(0.18, 0.92, -1.9), 4); }); }, jobs: ['ride'], gap: [4, 7] },
     down: { in() { rest('L', 0.5); rest('R', 0.5); look(V(0.2, 1.25, -2.6), 9); }, jobs: ['ride'], gap: [5, 8] },
+    lying: { in() { run('lying', async () => { rest('L', 0.8); rest('R', 0.9); look(UPAHEAD, 8); await wait(2.4); look('you', 2.6); p.expression('smile', 0.6); await wait(2.4); p.expression('neutral'); look(UPAHEAD, 30); }); }, jobs: ['above'], gap: [6, 11] },
     landed: { in() { run('landed', async () => { await wait(1.8); p.expression('smile', 0.8); look('you', 3); await wait(3); p.expression('neutral'); for (const k of [0, 1]) { look(sw[k].pos, 3); touch('R', sw[k].pos, UPN, 0.9); await wait(1.15); act.press('R'); await wait(0.1); flip(k); await wait(0.4); } rest('R'); }); }, jobs: ['sky', 'read', 'you'], gap: [2, 5] },
     light: { in() { loosen(); }, jobs: ['sky', 'read', 'console', 'you'], gap: [2, 5] },
   };
+  JOBS.above = async () => { look(Math.random() < 0.35 ? V(1.5, 1.7, -2.2) : Math.random() < 0.3 ? V(0.2, 1.0, -1.9) : UPAHEAD, 5); await wait(3); };
   JOBS.ride = async () => { look(Math.random() < 0.4 ? V(1.5, 1.4, -2.2) : V(0.18, 0.92, -1.9), 4); await wait(3); };
   function beatNow() {
+    if (lying > 0.01 && S.phase !== 'down') return 'lying';
     if (S.phase === 'launch') return S.count ? (S.t > -3 ? 'ignite' : 'count') : 'prep'; if (S.phase === 'ascent') { const t = S.t; return S.stage === 1 ? (t < 29 ? 'climb' : t < 38.5 ? 'maxq' : t < 41.4 ? 'press' : 'stage') : t < 52 ? 'stage' : 'second'; }
     if (S.phase === 'coast' || S.phase === 'coast2') return 'light'; if (S.phase === 'home') return S.count ? 'ignite' : 'prep'; if (S.phase === 'marsUp') return 'climb'; if (S.phase === 'down') return 'landed'; if (S.phase === 'landing' || S.phase === 'reentry' || S.phase === 'entry') return S.g > 0.25 ? 'down' : 'prep'; return 'light';
   }
@@ -145,13 +149,15 @@ export function createCrew({ ctx, S, set, scene, ops, things }) {
       days.leave(); spin.set(0, 0, 0); slide.set(0, 0, 0); f_(); act.snap = true; act.bent = 0; if (place === 'seat') { seated = true; air.free = false; air.pos.copy(SEAT); air.q.identity(); act.recline = 0.02; act.head = CUSHION; p.play('sit', { fade: 0 }); for (const s of 'LR') { rest(s, 0.05); act.hands[s].w0 = 1; act.hands[s].w = 1; act.hands[s].k = 1; } harness.wear(); } else { seated = false; air.free = true; act.recline = act.head = 0; p.play('float', { fade: 0 }); harness.empty(); days.begin(day); }
       crew.update(0.0001, clock); light(true); p.step(0.01, 1);
     },
+    // her seat goes over on its back and takes her along: k how far, M and q from the upright seat to where it is now (couch.js)
+    lie(k, M, q) { const was = lying; lying = k; harness.tilt(k ? M : null, q); if (!p || !seated) return; if (k > 0) { air.pos.set(0, SEAT.y + 0.022 * k, SEAT.z).applyMatrix4(M).setX(SEAT.x); air.q.copy(q); LM.copy(M); LQ.copy(q); for (const s of 'LR') if (act.hands[s].b?.couch) lay(s, act.hands[s].b); } else { air.pos.copy(SEAT); air.q.identity(); if (was > 0) { rest('L', 0.6); rest('R', 0.6); } } },
     // the player is out of the seat after the climb: she follows in her own time
     release() { if (!p || !seated) return; if (busy === 'unstrap') return; run('unstrap', async () => { await wait(1.4); await unstrap(); where = 'cabin'; days.begin(S.day || 1, true); }); },
     body: () => (p?.root.visible && !seated ? crew.torso.clone().setY(crew.torso.y - 1.0) : null), get talkable() { return !!p?.root.visible; }, torso: V(), use() { days.use(); },
     update(dt, t) {
       clock += dt; const due = waits; waits = []; for (const w of due) { if (w.t !== tk) w.rej(STOP); else if (w.fn ? w.fn() || clock >= w.at : clock >= w.at) w.res(); else waits.push(w); } if (!p) return;
       act.load.copy(S.acc).divideScalar(G0); if (S.phase === 'launch' && !S.count) act.load.lerp(V(0, -1, 0), 0.0); act.shake = S.phase === 'ascent' || S.thrust > 0.05 ? clamp(S.shake || 0, 0, 1.6) : (S.plasma || 0) * 0.55;
-      if (gazeT > 0) { gazeT -= dt; if (gazeT <= 0 && !flight) p.lookAt(seated ? AHEAD : null); } if (quietAt && clock > quietAt) { quietAt = 0; if (!story.talking) p.talk(false); }
+      if (gazeT > 0) { gazeT -= dt; if (gazeT <= 0 && !flight) p.lookAt(seated ? ahead() : null); } if (quietAt && clock > quietAt) { quietAt = 0; if (!story.talking) p.talk(false); }
       if (seated && busy !== 'unstrap') { const b = beatNow(), B = BEATS[b]; if (b !== beat) { beat = b; jobT = 2.2; busy = null; act.bent = 0; B.in?.(); } else if (!hands(dt)) { if (!busy && B.jobs && !story.talking && (jobT -= dt) < 0) { jobT = B.gap[0] + Math.random() * (B.gap[1] - B.gap[0]); const j = pickJob(B.jobs); run(j, JOBS[j]); } }
         const n = Object.keys(ops.list.done).length + ops.list.step; if (b === 'prep' && ops.list.on && ops.list.mode !== 'auto' && n > lastDone && !story.talking) { look(V(-0.35, 0.80, -1.85), 1.6); } lastDone = n; if (b !== 'prep' && act.slide) act.slide = 0; } else if (!seated) { if (flight) fly(dt); days.update(dt, t); }
       breathe(dt);

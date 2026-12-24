@@ -7,11 +7,11 @@ export const teo = { who: 'Teo', bye: 'I will keep the pen warm.', back: 'So. I 
   if (t.flag('returned') && !(t.flag('end.done') && t.flag('case.locker') && t.flag('once.teo.end'))) return epilogue.run(t);
   if (t.flag('case.locker')) { // came home undecided once, flying again
     await t.lines('Lark. Locker fourteen again. The form was already stamped.', 'I have stopped being surprised. It saves time.');
-    const a = await t.ask({ sign: 'Give me the pen.', no: 'Leave it where it is.' }), evening = t.flag('returned');
+    const a = await t.ask({ sign: 'Give me the pen.', no: 'Leave it where it is.' }), home = t.flag('returned');
     if (a === 'no') return t.say('As you like. It has nowhere to be.');
     for (const k of ['case.locker', 'case.gone', 'once.teo.end', 'end.done', 'decision']) t.set(k, null); t.set('case.have');
     await t.say(t.flag('case.open') ? 'I have written "seals, various".' : 'Both seals whole. Going out, at least.');
-    if (!evening) return; await t.say('Sleep first. I will wake you at five.'); return t.travel('earth', { spawn: 'default' });
+    if (!home) return; await t.say('Sleep first. I will wake you at five.'); return t.travel('earth', { spawn: 'default' });
   }
   if (!t.flag('case.have') && !settled(t)) {
     if (!t.flag('teo.said')) t.set('teo.said', 'half'); // until you have answered him
@@ -330,15 +330,15 @@ export const crew = { who: 'Crew', async run(t) {
 } };
 // The people of Port Meridian. They look you over: no case on you, back down from the tower, home again.
 const turn = async (t, k, list) => { const n = t.flag(k) || 0; t.set(k, n + 1); await t.say(list[n % list.length]); };
-export const passenger = { who: 'Passenger', run: (t) => (t.flag('returned') ? turn(t, 'n.pas.b', ['Did you just come from there? You walk like it.', 'I am only here to look at the board. It is cheaper than going.', 'My daughter lands at noon tomorrow. I wanted a good seat.'])
+export const passenger = { who: 'Passenger', run: (t) => (t.flag('returned') ? turn(t, 'n.pas.b', ['Did you just come from there? You walk like it.', 'I am only here to look at the board. It is cheaper than going.', 'My daughter lands at noon. I wanted a good seat.'])
   : turn(t, 'n.pas', ['I have been early since Tuesday.', "They weighed my grandmother's teapot. It goes. I am the one over the limit.", 'Delayed by wind, it says. There is no wind where we are going.', 'I could see the pad from my window as a child. That was the trouble.'])) };
 export const padcrew = { who: 'Pad crew', async run(t) { // the woman with the clipboard on the apron
-  if (t.flag('returned')) return turn(t, 'n.pad.b', ['She went to the shed at noon. It takes them longer to wash her than it took you to fly her.', 'The beach is that way, past the masts. I walk down after every landing. Nobody minds.']);
+  if (t.flag('returned')) return turn(t, 'n.pad.b', ['She is out on seven, ticking like a stove. It takes them longer to wash her than it took you to bring her down.', 'The beach is that way, past the masts. I walk down after every landing. Nobody minds.']);
   if (!t.flag('case.have') && !t.flag('case.gone') && t.once('pad.case')) return t.lines('I have one item on my sheet that is not on you. Teo Brandt will say it is not urgent.', 'With Teo it is never urgent.');
   return turn(t, 'n.pad', ['Tanks full, wind four knots, one pilot on foot. I can tick you now, or when you come back from the beach.', 'North, past the masts. You can walk right down to the water. She waits for you, you know. Not the other way about.']);
 } };
 export const liftman = { who: 'Lift crew', async run(t) {
-  if (t.flag('returned')) return turn(t, 'n.lift.b', ['Still runs. Go up and look at the size of the hole she leaves.', 'I ride it up myself, some evenings. Do not write that down.']);
+  if (t.flag('returned')) return turn(t, 'n.lift.b', ['Still runs. Go up and look at the size of the hole she leaves.', 'I rode it up to see you come in. Do not write that down.']);
   if (t.flag('went.up') && t.once('lift.down')) return t.say('Down again? You are allowed. She was due off at six, and she has never once left at six.');
   if (!t.flag('case.have') && !t.flag('case.gone') && t.once('lift.case')) return t.lines('Teo rang down. He says you have forgotten nothing.', 'He said it in that voice.');
   return turn(t, 'n.lift', ['Both gates, then the button. If you change your mind half way, press it again.', 'The stairs are chained. Nobody ever got to the top wanting to fly.']);
@@ -371,7 +371,7 @@ import { LETTERS } from './docs.js';
 export const epilogue = { who: 'Teo', bye: 'I will be here. That is the job.', back: 'As I was writing.', async run(t) {
   if (t.flag('end.done')) {
     await t.say(t.once('teo.end') ? 'Go home. Or do not. The 06:10 is on time, if you find you miss it.' : 'Still here. So is the 06:10.');
-    if (await t.ask({ fly: 'Put me on the 06:10.', home: 'Good night, Teo.' }) !== 'fly') return t.say('Good night, Lark. The desk will be here. I will be behind it.');
+    if (await t.ask({ fly: 'Put me on the 06:10.', home: 'Good morning, Teo.' }) !== 'fly') return t.say('Good morning, then. The desk will be here. I will be behind it.');
     await t.say('I already did. Sleep first. I will wake you at five.');
     return t.travel('earth', { spawn: 'default' });
   }
@@ -384,14 +384,14 @@ export const epilogue = { who: 'Teo', bye: 'I will be here. That is the job.', b
     const open = t.flag('case.open'), have = t.flag('case.have'), late = () => t.say('It has waited this long. The desk does not close.'); let a;
     if (have) {
       await t.say('And locker fourteen?');
-      if (await t.ask({ here: open ? 'Here. About the seals.' : 'Here. Both seals whole.', later: 'Not tonight, Teo.' }) === 'later') return late();
+      if (await t.ask({ here: open ? 'Here. About the seals.' : 'Here. Both seals whole.', later: 'Not now, Teo.' }) === 'later') return late();
       await t.lines(open ? 'Eleven forms.' : 'So they are.', 0.8, open ? '...I will say it was like that.' : 'I would have thought somebody up there would want it.');
       a = await t.ask({ both: t.flag('vera.pitch') && t.flag('whit.pitch') ? 'Two people did.' : 'Nobody I met could say whose it was.', heavy: 'It got heavier.', keep: "I'll hold on to it, Teo." });
     } else { // it lay on the table there and back
       await t.lines('Locker fourteen came home before you did. Marguerite carried it in.', t.flag('case.carried') ? 'She says you put it back on the table yourself.' : 'She says it had the table to itself the whole way.');
-      a = await t.ask({ both: 'I never found out whose it was.', keep: 'Give it here after all.', later: 'Not tonight, Teo.' }); if (a === 'later') return late();
+      a = await t.ask({ both: 'I never found out whose it was.', keep: 'Give it here after all.', later: 'Not now, Teo.' }); if (a === 'later') return late();
     }
-    if (a === 'keep') { t.set('case.have'); t.decide('keep'); await t.say('Then I have not seen it, and you have not said that. Good night.'); return ending(t, 'keep', heard); }
+    if (a === 'keep') { t.set('case.have'); t.decide('keep'); await t.say('Then I have not seen it, and you have not said that. Good morning.'); return ending(t, 'keep', heard); }
     await t.say(a === 'both' ? 'Ah. Then it goes back in the locker. It has kept this long.' : 'Nine hundred grams. I can weigh it for you again.');
     t.set('case.have', null); t.set('case.gone'); t.set('case.locker');
   } else if (d === 'keep') { await t.lines('One case, not handed in, not handed over.', 'There is no box on the form for that. I have drawn one.'); }

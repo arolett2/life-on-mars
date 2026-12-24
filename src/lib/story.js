@@ -77,7 +77,7 @@ class Story {
     this._leave(this.run, true); this._abort(this.bg);
     if (id === 'ship') { if ((o.phase || 'launch') === 'launch' && this.flags['case.have']) { this.set('end.done', null); if (this.flags.returned) this.set('decision', null); } // flying out again with it: undecided once more
       if ((o.phase || 'launch') === 'launch' && !this._cased()) this.set('case.aboard'); // walked past Teo, or said later: it is sent up after you, and lies there until you want it
-      if ((o.phase || 'launch') === 'launch' && !this.flags['case.have']) this.set('case.carried', null); this.set('ship.phase', o.phase || 'launch'); this.set('ship.day', null); this.set('returned', null); }
+      if ((o.phase || 'launch') === 'launch' && !this.flags['case.have']) this.set('case.carried', null); this.set('ship.phase', /^(home|homeTransit|reentry)$/.test(o.phase) ? 'home' : o.phase || 'launch'); this.set('ship.day', null); this.set('returned', null); }
     if (id === 'earth') { if (o.spawn === 'return') this.set('returned'); else { this.set('case.aboard', null); this.set('teo.said', null); if (this.flags.returned) { this.set('returned', null); if (this.flags['case.have']) { this.set('end.done', null); this.set('decision', null); } } } } // another morning, another flight
     this._arrive(id);
   }

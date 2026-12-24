@@ -126,7 +126,7 @@ for sx in (-1, 1):
 with at(T(0, 1.95, 1.115)): # standby compass / sextant box between them
     cbox((.12, .1, .09), T(0, 0, .045), 'metal_painted@3A3D3E~wear=.6', .01); lat([(.036, 0), (.036, .012), (.036, .012), (.03, .014)], T(0, -.05, .05) @ Rx(90), CHR, seg=20); plate(.058, .058, T(0, -.0525, .05) @ Rx(90), 'scr_adi', lm=0)
 # things on the dash: folded cap, pens, a paper chart
-with at(T(-.95, 1.9, 1.118) @ Rz(20)): sticker(0, 0, .30, .21, lab(['PORT MERIDIAN  35.0N', 'DEP 3 - RUNWAY TO ORBIT', 'MAX Q 11.2 km', 'STAGE 2:31'], (236, 230, 208), kind='r', head=('DEPARTURE PLATE', (52, 74, 66))), z=.002)
+with at(T(-.95, 1.9, 1.118) @ Rz(20)): sticker(0, 0, .30, .21, lab(['PORT MERIDIAN  28.5N', 'PAD 2 TO ORBIT, DUE EAST', 'MAX Q 11.2 km', 'STAGE 2:31'], (236, 230, 208), kind='r', head=('DEPARTURE PLATE', (52, 74, 66))), z=.002)
 with at(T(1.0, 1.85, 1.118) @ Rz(-25)): sticker(0, 0, .21, .29, lab(['1 BATT', '2 PUMPS', '3 GUIDANCE', '4 ARM', '5 COMMIT', 'then breathe'], (244, 240, 226), kind='mark', fg=(40, 45, 95), align='l'), z=.002)
 # ---- pedestal
 PM = frame((0, 1.36, .66), (1, 0, 0), Vector((0, .9, .11)))

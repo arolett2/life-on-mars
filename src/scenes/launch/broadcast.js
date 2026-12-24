@@ -36,7 +36,7 @@ let styled = false;
 // V and the three kinds of view, over the broadcast and in the cockpit alike
 const VIEW = `.viewkey{--u:clamp(min(13px,1.35vw),.95vh + .53vw,36px);position:absolute;right:calc(var(--u)*2.6);top:calc(var(--u)*1.7);margin:0 -.6em 0 0;padding:.2em .6em .24em;background:#0b0d1296;display:flex;gap:.95em;align-items:baseline;font:400 calc(var(--u)*.98)/1.3 Oswald,'DIN Condensed','Arial Narrow',sans-serif;color:#f6efe4;text-shadow:0 1px 5px #000c,0 0 2px #0009;opacity:0;transition:opacity .5s}.viewkey.on{opacity:1}.viewkey span{opacity:.8}.viewkey span.is{opacity:1;color:#ffb45a}.viewkey kbd{font:500 1em Oswald,'DIN Condensed','Arial Narrow',sans-serif;margin:0}.casting .viewkey{top:calc(var(--u)*5.35)}`;
 
-// opt: another broadcast with the same face (landing/cut.js): title, events, kinds, range (a distance in place of the first stage), engines (name of the second)
+// opt: another broadcast with the same face (landing/cut.js): title, events, kinds, range (a distance in place of the first stage; while update() is given load, what the crew weighs stands there), engines (name of the second)
 export function createBroadcast(ctx, opt = {}) {
   const EV = opt.events || EVENTS;
   if (!styled) { styled = true; el('style', '', document.head, CSS + VIEW); }
@@ -61,7 +61,7 @@ export function createBroadcast(ctx, opt = {}) {
     view(dt, k, fresh) { if (k !== vkNow) { vkNow = k; vkLeft = 5; kinds.forEach(([n, e]) => e.classList.toggle('is', n === k)); } vkLeft -= dt; vk.classList.toggle('on', !!k && (fresh || vkLeft > 0)); },
     caption(t, sec = 3.2) { capT.textContent = t; capLeft = sec; }, keys(sec = 6) { keyLeft = Math.max(keyLeft, sec); },
     update(dt, o) {
-      tick(clock(o.M)); text(Tl, o.held ? 'Holding' : 'Mission time'); V.set(speed(o.v)); const [h, u] = height(Math.max(0, o.alt)); H.set(R && o.alt < 0.1 ? String(Math.max(0, Math.round(o.alt * 1000))) : h); text(H.u, u); if (R) { const [x, y] = o.range < 100 ? [String(Math.round(Math.max(0, o.range))), 'm'] : height(o.range / 1000); R.set(x); text(R.u, y); } else A(o.lit[0], o.fuel[0], o.stage === 2); B(o.lit[1], o.fuel[1], false);
+      tick(clock(o.M)); text(Tl, o.held ? 'Holding' : 'Mission time'); V.set(speed(o.v)); const [h, u] = height(Math.max(0, o.alt)); H.set(R && o.alt < 0.1 ? String(Math.max(0, Math.round(o.alt * 1000))) : h); text(H.u, u); if (R && o.load != null) { text(R.l, 'Load'); R.set(o.load.toFixed(1)); text(R.u, 'g'); } else if (R) { const [x, y] = o.range < 100 ? [String(Math.round(Math.max(0, o.range))), 'm'] : height(o.range / 1000); text(R.l, opt.range); R.set(x); text(R.u, y); } else A(o.lit[0], o.fuel[0], o.stage === 2); B(o.lit[1], o.fuel[1], false);
       // the line: evenly spaced marks, true time between any two of them
       const { i, k } = eventAt(o.M, EV), x = clamp((i + k) / (EV.length - 1)); now.style.left = (x * 100).toFixed(2) + '%'; done.style.transform = `scaleX(${x.toFixed(4)})`;
       nodes.forEach((n, j) => { const e = EV[j], d = e.M - o.M, s = d > 0 && j === i + 1 ? 'next' : d <= 0 && d > -3.5 ? 'now' : d <= 0 ? 'past' : ''; if (s !== n.k) { n.k = s; n.n.className = 'ev ' + s + n.end; } const c = s === 'next' && !o.held ? (d < 60 ? Math.max(1, Math.ceil(d - 1e-6)) + ' s' : Math.floor(d / 60) + ' min ' + two(Math.floor(d % 60))) : ''; if (c !== n.s) { n.s = c; n.c.textContent = c; } });

@@ -25,9 +25,9 @@ export function createPlay(k) {
     await ground(); ok(); land.take('land'); land.drop(); turn = drift = 0; run = 'orbit'; S.mode = 'auto'; S.m = 0; fly(0); S.jump = true; await wait(0.3); ui.fade(0, 2);
     // in orbit: both questions, and all the time in the world
     await cue('approach'); const site = (await cue('choose_site')) || story.flag?.('landing.site') || 'pad'; ok(); S.site = site; land.site(site); const mode = (await cue('choose_mode')) || story.flag?.('landing.mode') || 'auto'; ok(); S.mode = mode;
-    sfx('rcs'); await wait(0.6); sfx('rcs', { vol: 0.7 }); await tween(8, (q) => { turn = q; }); sfx('rcs', { vol: 0.6 });
+    sfx('rcs'); await wait(0.6); sfx('rcs', { vol: 0.7 }); k.couch?.go(1, () => S.m > AT.shield + 3); await tween(8, (q) => { turn = q; }); sfx('rcs', { vol: 0.6 });
     // A: the first glow, the first weight
-    S.phase = 'entry'; loop('reentry_roar', 0.05, 2); await ui.fade(1, 0.3); run = 'down'; pose(LEGS.A[0]); ui.hint('One minute after the first air', 3); await wait(0.1); ui.fade(0, 0.6); cue('entry'); const roar = async (to) => until(() => { const g = S.plasma; loop('reentry_roar', 0.06 + g * 0.95); if (g > 0.15) loop('rattle', 0.15 + 0.7 * g); S.lamps = lerp(0.6, 0.32, g); return S.m >= to; }); sfx('hull_creak', { delay: 3 }); await roar(LEGS.A[1]);
+    S.phase = 'entry'; await ui.fade(1, 0.3); run = 'down'; pose(LEGS.A[0]); ui.hint('One minute after the first air', 3); await wait(0.1); ui.fade(0, 0.6); cue('entry'); const roar = async (to) => until(() => { const g = S.plasma, a = smooth(S.m, 71, 106); /* the light comes first, the rush half a minute after it */ loop('reentry_roar', 0.02 + a * (0.05 + g * 0.95)); if (a * g > 0.15) loop('rattle', 0.15 + 0.7 * a * g); S.lamps = lerp(0.6, 0.32, g); return S.m >= to; }); sfx('hull_creak', { delay: 3 }); await roar(LEGS.A[1]);
     // B: the full sheath, up to three times the weight of home
     await cut(LEGS.B[0]); cue('plasma'); sfx('hull_creak', { delay: 5 }); await roar(LEGS.B[1]);
     // C: parachute, jerk, swing, shield

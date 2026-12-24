@@ -97,12 +97,13 @@ const row = (time, flight, to, gate, status) => ({ time, flight, to, gate, statu
 export function boardFor(f) {
   const back = !!f.returned, d = f.decision;
   if (!back) return [row('06:10', 'ML 88', 'Concord Field, Mars', 'Pad 2', f['case.have'] ? 'Boarding' : 'On time'), row('07:45', 'ML 12', 'Meridian Station', 'Pad 1', 'On time'), row('09:20', 'ML 40', 'Mare Transfer, Moon', 'Pad 4', 'Delayed: wind'), row('11:00', 'ML 13', 'Meridian Station', 'Pad 1', 'On time'), row('24 JUN', 'ML 89', 'Concord Field, Mars', 'Pad 2', 'Seats available')];
-  return [row('06:02', 'ML 88', 'From Concord Field', 'Pad 2', 'Landed'), row('06:10', 'ML 90', 'Concord Field, Mars', 'Pad 3', d === 'pa' ? 'Full. Waiting list closed' : d === 'vera' ? 'Three seats left' : 'Seats available'), row('07:45', 'ML 12', 'Meridian Station', 'Pad 1', 'On time'), row('09:20', 'ML 40', 'Mare Transfer, Moon', 'Pad 4', 'Delayed: wind'),
-    d === 'pa' ? row('12:00', 'EXTRA', 'Concord Field, Mars', 'Pad 1', 'Added by request') : row('11:00', 'ML 13', 'Meridian Station', 'Pad 1', 'On time')];
+  return [row('06:02', 'ML 88', 'From Concord Field', 'Pad 7', 'Landed'), row('07:45', 'ML 12', 'Meridian Station', 'Pad 1', 'On time'), row('09:20', 'ML 40', 'Mare Transfer, Moon', 'Pad 4', 'Delayed: wind'),
+    d === 'pa' ? row('12:00', 'EXTRA', 'Concord Field, Mars', 'Pad 1', 'Added by request') : row('11:00', 'ML 13', 'Meridian Station', 'Pad 1', 'On time'),
+    row('06:10', 'ML 90', 'Concord Field, Mars', 'Pad 2', d === 'pa' ? 'Tomorrow, waiting list' : d === 'vera' ? 'Tomorrow, three seats left' : 'Tomorrow, seats available')];
 }
 export function newsFor(f) {
   if (!f.returned) return ['Mars marks 55 years this November. Both cities announce they were first', 'Joint Spaceport Committee meets for the 400th time. Agrees on date of next meeting', 'Halcyon budget faces spring vote', 'Novy Rassvet: tomato harvest above plan', 'Port Meridian: clear dawn, light wind, rain later'];
-  const tail = ['Joint Spaceport Committee meets for the 401st time', 'Port Meridian: rain, clearing later'];
+  const tail = ['Joint Spaceport Committee meets for the 401st time', 'Port Meridian: clear morning, no wind, first sun at 06:21'];
   return [...({
     vera: ['Mars archive adds a 1971 recording. Open ten to five', 'Historians on both sides ask for a chair', 'Moscow and Washington each request the original. Archivist sends opening hours'],
     whitlock: ['Halcyon celebrates its 55th Founding Day', 'Halcyon budget passes by two votes', 'Consulate: "There is no tape". Reporter: "What tape?"'],

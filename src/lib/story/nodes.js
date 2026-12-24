@@ -11,7 +11,7 @@ export const CHAPTERS = {
   concord: ['Concord Field', 'Mars. Two flags, one runway'],
   rassvet: ['Новый Рассвет', 'Novy Rassvet, the city in the tunnel'],
   home: ['MV Perihelion', 'The other way'],
-  return: ['Port Meridian', 'Rain'],
+  return: ['Port Meridian', 'Before sunrise'],
 };
 export function objectiveFor(f, place) {
   const gone = f.decision && f.decision !== 'keep';

@@ -1,2 +1,5 @@
 shots/
 __pycache__/
+
+# frames from real footage are for comparison only and stay outside the repository (../shots/reference)
+reference/

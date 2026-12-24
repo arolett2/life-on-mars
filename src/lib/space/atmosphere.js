@@ -145,8 +145,9 @@ vec3 seaCol(vec3 d, float t, vec3 T, vec3 S){ // open water from the beach to or
   float sm = max(dot(N, uSun), 0.); vec3 sun = S * uE; vec3 deep = vec3(.0045, .017, .030) * (sun * sm + uTo * 3.); return (deep + skyBroad(r) * F + sun * glint(min(gl, 400.) * (.02 + .98 * pow(max(1. - max(dot(uSun, h), 0.), 0.), 5.)) * .25) * smoothstep(-.02, .05, uSun.y)) * T; }
 void main(){ vec3 d = normalize(vDir); vec2 uv = svUv(d); vec3 Lr = texture(tSV, uv).rgb, Lm = texture(tSM, uv).rgb, T = texture(tST, uv).rgb; float c = dot(d, uSun); vec3 L = Lr + Lm * phaseM(c); float r = uR + uAlt;
 #ifndef MARS
-  { float an = smoothstep(.35, -.55, c) * smoothstep(.14, .03, uSun.y) * smoothstep(12., 2., uAlt); float l = dot(L, vec3(.2126, .7152, .0722)); vec3 pk = l * vec3(1.32, .90, 1.05); L = mix(L, pk, an * smoothstep(1.35, 2.6, L.r / max(l, 1e-6)) * .8); } // opposite the sun: the soft rose band above the earth's shadow, not crimson
+  { float an = smoothstep(.35, -.55, c) * smoothstep(.14, .03, uSun.y) * smoothstep(-.10, -.055, uSun.y) * smoothstep(12., 2., uAlt); float l = dot(L, vec3(.2126, .7152, .0722)); vec3 pk = l * vec3(1.32, .90, 1.05); L = mix(L, pk, an * smoothstep(1.35, 2.6, L.r / max(l, 1e-6)) * .8); } // opposite the sun: the soft rose band above the earth's shadow, not crimson
   L *= mix(vec3(1.), vec3(.74, .97, 1.10), smoothstep(.06, .55, d.y) * smoothstep(.17, .05, uSun.y) * smoothstep(12., 2., uAlt)); // ozone takes the red out of the high twilight sky: deep blue overhead
+  { float dp = smoothstep(-.050, -.085, uSun.y) * smoothstep(40., 8., uAlt); if (dp > 0.) { float w = max(smoothstep(.03, .32, d.y), smoothstep(.35, -.45, c)); L *= mix(vec3(1.), vec3(.50, .86, 1.08), w * dp); } } // with the sun three degrees and more below the horizon the ozone makes the whole sky blue but for the bow over the place where it will rise
 #endif
   float tg = d.y < 0. ? sph(r, d.y, uR, -1.) : -1.; bool gr = tg > 0.;
   vec4 cl = vec4(0.,0.,0.,1.);

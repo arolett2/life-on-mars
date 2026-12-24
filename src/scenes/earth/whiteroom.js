@@ -4,16 +4,12 @@ import * as THREE from 'three';
 import { loadSet } from '../../core/set.js';
 import { applyProbe } from '../../core/shading.js';
 import { mergeTints } from './merge.js';
+import { trim } from './trim.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, ease = (k) => k * k * k * (k * (6 * k - 15) + 10), DEG = Math.PI / 180;
 export const LOCK = { pos: [-3.05, 78, -190], yaw: Math.PI / 2 };
 
-// Takes every triangle that lies wholly inside a box out of a set: the first white room and the painted-on hatch.
-function trim(root, min, max) {
-  const box = new THREE.Box3(V(...min), V(...max)), v = V(0, 0, 0), bb = new THREE.Box3(); root.updateMatrixWorld(true);
-  root.traverse((o) => { if (!o.isMesh || !bb.setFromObject(o).intersectsBox(box)) return; const g = o.geometry, p = g.attributes.position, I = g.index; if (!I) return; const ins = new Uint8Array(p.count); for (let i = 0; i < p.count; i++) ins[i] = box.containsPoint(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld)) ? 1 : 0;
-    const a = I.array, out = []; for (let t = 0; t < a.length; t += 3) if (!(ins[a[t]] && ins[a[t + 1]] && ins[a[t + 2]])) out.push(a[t], a[t + 1], a[t + 2]); if (out.length < a.length) g.setIndex(new THREE.BufferAttribute(new a.constructor(out), 1)); });
-}
 export const loadWhite = (ctx) => loadSet(ctx.assetURL('sets/earth_white.glb'), ctx);
+// the first white room and the painted-on hatch go
 export function makeRoom(pad, rocket) { pad.markers.wr_panel.pos.set(-6.32, 80.2, -191.86); trim(pad.root, [-7.72, 77.6, -192.2], [-4.1, 81.2, -187.8]); trim(rocket.root, [-5.3, 76.75, -190.895], [-4.04, 81.45, -189.105]); }
 
 export function createWhiteRoom(ctx, set, { pApron }) {
@@ -69,8 +65,8 @@ export function createWhiteRoom(ctx, set, { pApron }) {
       const h = solid(root, [0.3, 1.5, 1.5], [M.lock_hatch.pos.x - 0.1, M.lock_hatch.pos.y, M.lock_hatch.pos.z]); cols.pop(); interact.add(h, { label: 'Go aboard', range: 2.0, through: true, enabled: () => inLock() && !going, onUse: through });
       if (from === 'lock') { dark = darkTo = 1; engine.setFade(1); ui.fade(0, 1.6); darkTo = 0; sfx('suit_pressurise', { vol: 0.4 }); timers.push([1.1, open]); }
     },
-    // months later the arm still stands there, the room at its end and the lamps in it. The ship is gone: a bar hangs where the hatch was, and behind it is the evening
-    evening() {
+    // months later the arm still stands there, the room at its end and the lamps in it. The ship is gone: a bar hangs where the hatch was, and behind it is the sky before sunrise
+    after() {
       dusk = true; for (const o of [hatch, lockWheel, signal]) o.visible = false; lit.forEach(([m]) => { m.emissiveIntensity = 0; }); lamp.intensity = 0; trim(root, [-4.5, 76, -193], [0, 83, -187]); own.forEach((o) => { if (o.position.x > -4.4) o.visible = false; }); state.count = 'FLOWN'; sign(!!story.flag('white.signed')); leaf.forEach((g, i) => player.addDynamic(leafCol[i]));
       interact.add(wall, { label: 'Look at the wall', range: 1.9, through: true, onUse: () => ui.subtitle('', story.flag('white.signed') ? 'Your name, and next to it, in somebody else\'s hand: back. With the date.' : 'Forty-one names. You never signed. Somebody has left a space, and hung the pen beside it.', 7) });
     },

@@ -13,7 +13,7 @@ export const PLACE = { 1: [100, 4.6, 46], 2: [96, 13, 478], 3: [-700, 9, 1512] }
 
 export function createLandCut(ctx, S, land, ship) {
   const { engine, audio, ui, input, store } = ctx, quiet = (f) => { try { return f(); } catch { return null; } }, cam = engine.camera;
-  let LINE = null, cast = null, on = false, kept = null, want = null, kind = null, pick = 0, shown = 0, side = 0, told = false, K = null, ended = 0, t0 = 0, azT = 0, head = null; const aim = V(0, 0, 0), to = V(0, 0, 0), at = V(0, 0, 0), a = V(0, 0, 0), b = V(0, 0, 0), q = new THREE.Quaternion(); let fov = 40;
+  let LINE = null, cast = null, on = false, kept = null, want = null, kind = null, pick = 0, shown = 0, side = 0, told = false, K = null, ended = 0, t0 = 0, azT = 0, head = null; const aim = V(0, 0, 0), to = V(0, 0, 0), at = V(0, 0, 0), a = V(0, 0, 0), b = V(0, 0, 0), q = new THREE.Quaternion(); let fov = 40, raise = 0;
   // the person behind a camera on the ground: turns the head of the tripod after her, a fifth of a second late, a little too far, never quite still, and keeps her in the middle of the picture, above the captions
   const man = { yaw: 0, pitch: 0, vy: 0, vp: 0, log: [], fresh: true, zoom: 40, blur: 0, seen: 0, wall: false }, wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
   function hand(dt, t, d, w, cut, n_) {
@@ -39,7 +39,7 @@ export function createLandCut(ctx, S, land, ship) {
   // ------------------------------------------------------------- the shots: place, aim, width; cut: the first picture of a shot
   const floor = (x, z) => land.stage.T.base(x, z), fit = (size, d, part) => 2 * Math.atan(size / (2 * part * d)) * 57.29578;
   function shot(n, dt, cut, t) {
-    const sway = (k, s) => k * (Math.sin(t * 0.7 * s) + 0.6 * Math.sin(t * 1.9 * s + 1) + 0.3 * Math.sin(t * 4.3 * s + 2)), U = land.stage.vessel.up, ck = o.m < 400 ? 0 : smooth(o.m, AT.chute + 0.2, AT.chute + 2.4) * (1 - smooth(o.m, AT.lines + 0.8, AT.lines + 6.5)), chutes = ck > 0.02; land.stage.eye = null; land.stage.clear = null; let follow = 5, w = 40; cam.up.copy(Y);
+    const sway = (k, s) => k * (Math.sin(t * 0.7 * s) + 0.6 * Math.sin(t * 1.9 * s + 1) + 0.3 * Math.sin(t * 4.3 * s + 2)), U = land.stage.vessel.up, ck = o.m < 400 ? 0 : smooth(o.m, AT.chute + 0.2, AT.chute + 2.4) * (1 - smooth(o.m, AT.lines + 0.8, AT.lines + 6.5)), chutes = ck > 0.02; land.stage.eye = null; land.stage.clear = null; let follow = 5, w = 40; cam.up.copy(Y); const high_ = n === 1 ? 0.045 : n === 2 ? 0.03 : n === 5 && (o.m > 400 || up()) ? 0.11 : 0; // the hand on the tripod already holds her above the middle (hand)
     if (n <= 3) { // on the ground, a hand on the tripod
       const P = PADS[o.pad], own_ = n === 1, x = PLACE[n][0] + (own_ ? P[0] : 0), y = PLACE[n][1], z = PLACE[n][2] + (own_ ? P[1] : 0); at.set(x, Math.max(floor(x, z), 0) + y, z); const d = at.distanceTo(o.pos), size = lerp(27, 110, ck); to.copy(o.pos).addScaledVector(Y, 11).addScaledVector(U, 34 * ck); land.stage.clear = o.pos;
       w = n === 1 ? clamp(fit(size, d, 0.46), 14, 34) : n === 2 ? clamp(fit(size, d, 0.36), 5, 24) : clamp(fit(size, d, lerp(0.30, 0.5, ck)), 0.8, 9); follow = -1;
@@ -53,7 +53,7 @@ export function createLandCut(ctx, S, land, ship) {
       const look = o.m > AT.chute - 0.5 && o.m < AT.shield - 2.5 ? 1 : 0, r = 2.05, s = Math.sin(r), c = Math.cos(r); q.copy(o.quat); at.set(s * 4.75, look ? 15 : 14.2, -c * 4.75).applyQuaternion(q).add(o.pos); if (look) to.set(s * 1.5, 90, -c * 1.5); else to.set(s * lerp(8.5, 5.6, smooth(o.height, 20, 500)), -14, -c * lerp(8.5, 5.6, smooth(o.height, 20, 500))); to.applyQuaternion(q).add(o.pos); cam.up.set(s, 0, -c).applyQuaternion(q); follow = 0; w = 78;
     }
     land.focus = 0; if (follow < 0) hand(dt, t, at.distanceTo(to), w, cut, n); else if (cut || !follow) { aim.copy(to); fov = w; } else { const k = 1 - Math.exp(-dt * follow); aim.lerp(to, k); if (n >= 4) aim.copy(to); fov += (w - fov) * (1 - Math.exp(-dt * 1.4)); }
-    cam.position.copy(at); cam.lookAt(aim); cam.fov = fov; land.film.fov = fov; engine.look.fov = fov; cam.near = land.film.near; cam.far = land.film.far; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); return at.distanceTo(o.pos);
+    cam.position.copy(at); cam.lookAt(aim); if (cut) raise = high_; else raise += (high_ - raise) * (1 - Math.exp(-dt * 1.2)); if (raise > 1e-4) cam.rotateX(-raise * fov / 57.29578); /* the lower third belongs to the words and the numbers: what burns and where it lands stays above them */ cam.fov = fov; land.film.fov = fov; engine.look.fov = fov; cam.near = land.film.near; cam.far = land.film.far; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); return at.distanceTo(o.pos);
   }
 
   // ------------------------------------------------------------- what the microphone there hears: the engines d / 240 s late, dull from afar; the two claps of the entry long after the parachutes are open
@@ -81,7 +81,7 @@ export function createLandCut(ctx, S, land, ship) {
     jump(text) { shown = 0; if (on && text) cast.caption(text); return on; },
     // one frame. True: the picture is outside, the cabin may rest
     run(dt, t) {
-      if (!land.on || !land.stage) { if (on) leave(); return false; } if (cast && cast.mode !== o.mode) { cast.dispose(); cast = null; } cast ||= createBroadcast(ctx, { title: 'Concord Field', events: (LINE = (up() ? RISE : EVENTS).map((e) => ({ ...e }))), kinds: ['Cockpit', 'Ground', 'Ship'], range: up() ? 'From the pad' : 'To the pad', engines: 'Fuel left' }); cast.mode = o.mode; const down = S.phase === 'down'; keys(); ended = down ? ended + dt : 0; if (down && ended > 24 && ended - dt <= 24 && on) { want = 'seat'; kind = null; }
+      if (!land.on || !land.stage) { if (on) leave(); return false; } if (cast && cast.mode !== o.mode) { cast.dispose(); cast = null; } cast ||= createBroadcast(ctx, { title: 'Concord Field', events: (LINE = (up() ? RISE : EVENTS).map((e) => ({ ...e }))), kinds: ['Cockpit', 'Ground', 'Ship'], range: up() ? 'From the pad' : 'To the pad', engines: 'Fuel left' }); cast.mode = o.mode; const down = S.phase === 'down'; keys(); ended = down ? ended + dt : 0; if (down && ended > 22 && ended - dt <= 22 && on) cast.keys(8);
       const out = want === 'out'; if (out && !on) enter(); else if (!out && on) leave(); cast.view(dt, now(), !store.get('viewkey', false)); if (!on) return false;
       { const s = ui.inst.style; s.visibility = S.manual ? 'visible' : 'hidden'; s.bottom = ''; } // flying her from outside: the small steering picture, above the figures. In the seat the screen on the shelf shows it
       const n = choice(), cut = n !== shown; shown = n; if (cut) { if (!pick || !t0) { t0 = t; azT = 0; } engine.resetExposure = true; } const d = shot(n, dt, cut, t); S.acc.copy(K.feel()); if (n === 6 && dt > 0) { const j = o.thrust * 0.35 + o.glow * 0.5 + (o.m > AT.jerk && o.m < AT.jerk + 1 ? 1.2 : 0); if (j > 0.02) engine.shake(j); } /* what shakes the cabin does not shake a camera that stands on the ground or flies by itself; the one beside the pad feels the ground tremble */ land.film.shake = n === 6 ? 1 : n === 1 ? 0.1 : 0;

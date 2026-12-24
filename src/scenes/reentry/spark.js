@@ -1,0 +1,23 @@
+// What the ground sees of her while she is far away: a slow orange star without a sound, with a thin tail under it; and later the light of two engines over the sea. A point of light never gets smaller than the picture can hold: it gets fainter.
+import * as THREE from 'three';
+import { bearing, clamp, numbers, smooth } from './flight.js';
+const BACK_S = 26, past = {}; // the tail is the air she has lit in the last 26 seconds: it stands still in the sky, half of it gone every three
+export function createSpark() {
+  const v = (x) => ({ value: x }), u = { uP: v(new THREE.Vector3()), uTail: v(new THREE.Vector3(0, -1, 0)), uS: v(new THREE.Vector4(1, 1, 0, 0)), uC: v(new THREE.Vector3()), uTC: v(new THREE.Vector3()), uPx: v(0.001), uAs: v(1.7), uAng: v(1), uEl: v(0) };
+  const m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    vertexShader: 'uniform vec3 uP, uTail; uniform vec4 uS; uniform float uAs; varying vec2 vQ; varying float vL; void main(){ vec4 a = projectionMatrix * viewMatrix * vec4(uP, 1.), b = projectionMatrix * viewMatrix * vec4(uP + uTail, 1.); vec2 pa = a.xy / a.w, pb = b.xy / b.w, d = pb - pa; d.x *= uAs; float L = length(d); d = L > 1e-5 ? d / L : vec2(0., -1.); vec2 n = vec2(-d.y, d.x); float w = uS.x; vL = uS.z > 0. ? L : 0.; vec2 q = d * mix(-w, vL + w, position.y) + n * position.x * w; vQ = vec2(position.x * w, mix(-w, vL + w, position.y)); q.x /= uAs; gl_Position = a.w > 0. ? vec4((pa + q) * a.w, a.z, a.w) : vec4(2., 2., 2., 1.); }',
+    fragmentShader: `uniform vec4 uS; uniform vec3 uC, uTC; uniform float uAng, uEl; varying vec2 vQ; varying float vL; float h(float n){ return fract(sin(n * 12.9898 + 4.1) * 43758.5453); } float n1(float x){ float i = floor(x), f = x - i; f = f * f * (3. - 2. * f); return mix(h(i), h(i + 1.), f); }
+      void main(){ float r2 = dot(vQ, vQ), s = uS.y; vec3 c = uC * (exp(-r2 / (s * s)) + .012 / (1. + r2 / (s * s) * .30)) * smoothstep(uS.x * uS.x, uS.x * uS.x * .3, r2);
+        if (vL > 0. && vQ.y > 0.) { float k = clamp(vQ.y / vL, 0., 1.), t = k * ${BACK_S.toFixed(1)}, w = s * (.66 + .62 * k), at = uEl - k * uAng; // at: the height in the sky, so that what is uneven in it stays where it is while she climbs away
+          float g = mix(1., .25 + 1.5 * n1(at * 9.) * n1(at * 23. + 5.) * 1.6, smoothstep(.12, .7, k)); vec3 hue = mix(vec3(1., .74, .38), vec3(1., .46, .17), smoothstep(0., .55, k)); c += uTC * hue * exp(-vQ.x * vQ.x / (w * w)) * (.70 * exp(-t * .23) + .30 * exp(-t * .075)) * g * smoothstep(1., .72, k) * smoothstep(0., s, vQ.y); }
+        gl_FragColor = vec4(c, 0.); }` }); m.onBeforeCompile = () => {};
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); m.side = THREE.DoubleSide; const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 912; mesh.name = 'spark'; const d = new THREE.Vector3();
+  return { mesh, u, lum: 0,
+    // far: she is only a direction and a brightness; else a place in the set
+    update(cam, o, yes, far, H, t) {
+      mesh.visible = false; if (!yes) return; const px = 2 / H; u.uAs.value = cam.aspect; u.uS.value.y = 1.75 * px * Math.max(1, H / 900); u.uS.value.x = u.uS.value.y * 9;
+      if (far) { if (o.el < 0.3 || o.mag > 6) return; const el = o.el * Math.PI / 180; bearing(o.az, d).multiplyScalar(Math.cos(el)).setY(Math.sin(el)); u.uP.value.copy(cam.position).addScaledVector(d, 30000); numbers(Math.max(1, o.m - BACK_S), past); { const e = past.el * Math.PI / 180; bearing(past.az, u.uTail.value).multiplyScalar(Math.cos(e)).setY(Math.sin(e)); } u.uAng.value = Math.max(0.05, o.el - past.el); u.uEl.value = o.el; u.uTail.value.sub(d).multiplyScalar(30000); u.uS.value.z = 1;
+        const b = 10 ** (-0.4 * (o.mag + 4)) * Math.exp(-0.10 / Math.max(Math.sin(el), 0.05)), red = 1 - smooth(o.heat ?? 0, 0.02, 0.10); this.lum = b; u.uC.value.set(1, 0.60 - 0.28 * red, 0.26 - 0.16 * red).multiplyScalar(clamp(b, 0, 6) * 3.4 * (0.94 + 0.06 * Math.sin(t * 7.1) * Math.sin(t * 4.3))); u.uTC.value.set(1, 1, 1).multiplyScalar(3.4 * clamp(b, 0, 1.6) ** 0.7 * smooth(o.heat ?? 0, 0.002, 0.03)); mesh.visible = b > 0.003; return; }
+      if (o.thrust < 0.02) return; u.uP.value.set(0, -1.5, 0).applyQuaternion(o.quat).add(o.pos); const dist = u.uP.value.distanceTo(cam.position); this.lum = o.thrust * 2.6e6 / (dist * dist); u.uS.value.z = 0; u.uS.value.x *= 1.8; u.uC.value.set(1, 0.74, 0.52).multiplyScalar(clamp(this.lum, 0, 9) * smooth(dist, 250, 600)); mesh.visible = dist > 260; },
+    dispose() { g.dispose(); m.dispose(); } };
+}

@@ -1,6 +1,7 @@
 // The four rooms of Novy Rassvet: bar ПРИЧАЛ, Anton's workshop, the rented flat, Vera's archive.
 // loadInteriors(ctx, scene) puts them into the city at the city plan's coordinates; the default export shows them alone.
 // Sets come from tools/bl/int_*.py. Each room = one GLB, one lightmap, one art atlas, one reflection probe, one json with lamps and bounds.
+import { barBenches, reedGlass } from './interiors_seats.js';
 import { wear } from '../lib/people/wardrobe.js';
 import * as THREE from 'three';
 import { loadSet } from '../core/set.js';
@@ -9,7 +10,7 @@ import { ROOM_USES } from './interiors_uses.js';
 import { calm } from './calm.js';
 import { contactMap, useContact } from '../lib/contact.js';
 import { roomThings, lampGlass } from './room_props.js';
-import { mergeTints, decalMesh, canSee, peep, clearGlass, noSun, ownStone, netCurtain } from './interiors_dress.js';
+import { mergeTints, decalMesh, canSee, peep, clearGlass, noSun, ownStone, netCurtain, shelves } from './interiors_dress.js';
 
 export const FILES = { bar: 'int_bar', shop: 'int_shop', flat: 'int_flat', arch: 'int_arch' };
 const FLOORS = { bar: 'wood', shop: 'concrete', flat: 'wood', arch: 'terrazzo' };
@@ -56,8 +57,8 @@ async function loadRoom(ctx, id, art) {
     if (m) ownStone(o.material, artTexture(ctx, art, m[1], 0), n); else if (/net=1/.test(n)) o.material = netCurtain(n); });
   await Promise.all(waits.map((t) => new Promise((r) => { let k = 0; const i = setInterval(() => { if (t.image || ++k > 400) { clearInterval(i); r(); } }, 25); })));
   roomThings(id, set.root); lampGlass(set.root, /^emissive@(E89A48|E8A050|F0B060|F0C078|E0A050|FFDCA8~e=1)/, { gain: 1.15, at: .28, reach: .36, low: .34, rim: .6 }); lampGlass(set.root, /^emissive@(FFE2B4|FFE8C8|FFE0B0~e=6|FFE2B0)/, { gain: .62, at: .3, reach: .6, low: .5, rim: .4 });   // LOOK: coats, lamp guards, shades with the lamp inside
-  mergeTints(set); calm(set.root, { floors: LEVELS[id] });
-  noSun(set.root); if (id === 'bar') clearGlass(set.root);
+  mergeTints(set); if (id === 'arch') shelves(set.root); if (id === 'bar') barBenches(set.root); calm(set.root, { floors: LEVELS[id], by: id === 'bar' ? { leather: [.34, .12, .42, .4, 0, .5] } : {} });
+  noSun(set.root); if (id === 'bar') { clearGlass(set.root); reedGlass(set.root); }
   const [a, b] = meta.box, box = new THREE.Box3(new THREE.Vector3(...a), new THREE.Vector3(...b)), group = new THREE.Group(); group.name = 'int_' + id; group.add(set.root); if (meta.decals?.length) group.add(decalMesh(meta.decals.filter((d) => d[0] !== 'blob' && d[0] !== 'edge' && !((id === 'arch' || id === 'flat') && d[0] === 'leak') /* water does not start in the middle of a dry wall */).map((d) => (id === 'shop' && /oil|soot/.test(d[0]) && d[2] >= 1.5 ? [...d.slice(0, 5), d[5] * .32, ...d.slice(6)] : d))))  /* painted shadows: the bake has the real ones */;
   // probe: photographed from inside, alone, with a few of its own lamps lighting the small unbaked things
   const tmp = new THREE.Scene(); tmp.add(group); group.updateMatrixWorld(true);

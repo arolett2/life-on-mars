@@ -98,6 +98,25 @@ export function calmAir(root, skip = () => false) {
 #endif`); }; m.customProgramCacheKey = () => key + '-air'; m.needsUpdate = true; }); });
 }
 
+// The walls of oak slats on dark felt: across the hall a slat and its gap are three pixels wide, and turning the head made the whole wall flicker. Where they get that small both take the colour the eye would mix from them.
+export function calmSlats(root) {
+  const done = new Map(); root.traverse((o) => { const m = o.material; if (!o.isMesh || !m?.userData?.lom) return; const oak = /^wood_oak@9a9490/.test(m.name), felt = /^fabric@3b332b/.test(m.name); if (!oak && !felt) return;
+    if (!done.has(m)) { const q = patched(m, oak ? 'slat' : 'slatgap', '', {}, `if (abs(vLwp.x) > 17.85 && vLwp.y < 3.4) { float fp = smoothstep(.09, .27, max(length(dFdx(vLwp)), length(dFdy(vLwp))) / .125); ${oak ? 'alb = mix(alb, vec3(.205, .122, .073), fp); nrm = normalize(mix(nrm, Ng, fp)); ro = mix(ro, .75, fp);' : 'alb = mix(alb, vec3(.34, .205, .124), fp); ro = mix(ro, .75, fp);'} }`); q.name = m.name; q.userData = { ...m.userData, ...q.userData }; done.set(m, q); } o.material = done.get(m); });
+}
+
+// The bake of the hall for the morning after was made under the same violet sky, and it holds the outside of the building too: a lilac frame round grey concrete. Outside the walls, and on the faces of the columns that look out through the glass, the baked light keeps its strength and loses that colour; the walls inside the glass keep the light of the lamps.
+export function greyOutside(root) {
+  const done = new Set(); root.traverse((o) => { const m = o.isMesh && o.material; if (!m || !m.lightMap || !m.userData.lom || done.has(m) || m.userData.outside) return; done.add(m); m.userData.outside = 1; const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = function (s, r) { prev.call(this, s, r); s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+#if defined( USE_LIGHTMAP ) && defined( RE_IndirectDiffuse )
+	{ float out_ = max(max(max(smoothstep(-22.02, -22.14, vLwp.z), smoothstep(-17.1, -17.3, vLwp.z) * smoothstep(.45, .85, -inverseTransformDirection(normal, viewMatrix).z)), smoothstep(.12, .22, vLwp.z)), smoothstep(-18.38, -18.46, vLwp.x)); irradiance = mix(irradiance, dot(irradiance, vec3(.30, .55, .15)) * vec3(1.05, 1., .94), .86 * out_);
+	#if defined( USE_ENVMAP ) && defined( STANDARD ) && defined( ENVMAP_TYPE_CUBE_UV )
+		iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, vec3(.30, .55, .15)) * vec3(1.05, 1., .94), .86 * out_); radiance = mix(radiance, dot(radiance, vec3(.30, .55, .15)) * vec3(1.03, 1., .96), .7 * out_);
+	#endif
+	}
+#endif`); }; m.customProgramCacheKey = () => key + '-outside'; m.needsUpdate = true; });
+}
+
 // The white room is painted by hand, wiped every morning and padded with cloth. The library's sheet metal has dents and chips every half metre, which on so few square metres repeats before one's eyes.
 const ROOM = {
   paint: `{ float lt = dot(tint, vec3(.3, .55, .15)), rl = dot(alb, vec3(.3, .55, .15)) / max(lt, .01); vec2 P = wq; float a1 = texture2D(tG, P * .21 + .3).r, a2 = texture2D(tG, vec2(P.x * .9 + P.y * .3, P.y * .35)).g, a3 = texture2D(tG, P * 2.3).b;

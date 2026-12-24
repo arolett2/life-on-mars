@@ -82,20 +82,21 @@ vec4 cloudDeck(vec3 d, float jit){ float r = uR + uAlt, a0 = uR + uDeck.x, a1 = 
   else { t0 = 0.; float n0 = sph(r, d.y, a0, -1.); t1 = (n0 > 0. && d.y < 0.) ? n0 : gB; }
   float farK = 1. - (uAlt > 8. ? smoothstep(150., 340., t0) : smoothstep(90., 165., t0)); if (farK <= 0.) return vec4(0.,0.,0.,1.); // beyond that earthTop() or the haze takes over
   t1 = min(t1, t0 + 26.); vec3 o = vec3(0., r, 0.); float c = dot(d, uSun);
-  float ph = mix(hgx(c, -.18), hgx(c, .62), .62) + .4 * hgx(c, .93) * .25, phw = mix(hgx(c, -.1), hgx(c, .3), .6);
-  vec3 Pm = normalize(o + d * t0); vec3 sunC = warm(sunT(uR + mix(uDeck.x, uDeck.y, .6), dot(Pm, uSun))) * uE; vec3 lowGlow = skyBroad(normalize(vec3(uSun.x, .06, uSun.z))); vec3 amT = uTo, amB = uTo * .5 + lowGlow * .22 * (.6 + .4 * dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)));
+  float ph = mix(hgx(c, -.18), hgx(c, .62), .62) + .4 * hgx(c, .93) * .25, phw = mix(hgx(c, -.1), hgx(c, .3), .6), farC = smoothstep(9., 40., t0) * (1. - smoothstep(6., 14., uAlt)); ph = mix(ph, ph / (1. + 2.6 * ph), smoothstep(5., 25., t0));
+  vec3 toSun = normalize(uSun + (uSun - d * c) * 5. * smoothstep(.80, 1., c)); // with the sun behind a cloud every thin edge would shine alike; the eye reads the side that is turned to it
+  vec3 Pm = normalize(o + d * t0); vec3 sunC = warm(sunT(uR + mix(uDeck.x, uDeck.y, .6), dot(Pm, uSun))) * uE; sunC *= mix(vec3(1.), vec3(.92, .66, .42), smoothstep(.70, 1., c) * smoothstep(6., 16., t0) * (1. - smoothstep(6., 14., uAlt)) * smoothstep(.12, .02, uSun.y)); vec3 lowGlow = skyBroad(normalize(vec3(uSun.x, .06, uSun.z))); vec3 amT = uTo, amB = uTo * .5 + lowGlow * .22 * (.6 + .4 * dot(normalize(d.xz + 1e-5), normalize(uSun.xz + 1e-5)));
   float hi = smoothstep(14., 24., uAlt), N = floor(STEPS * mix(mix(1., .4, smoothstep(12., 45., t0)), .3, hi)), span = t1 - t0, dt = span / N, t = t0 + dt * jit, T = 1.; vec3 L = vec3(0.); float tw = 0., ww = 0.;
   for (float i = 0.; i < N; i++) {
 #ifdef LIVE
     if (r < a0) { float k = (i + .3 + .4 * jit) / N; t = t0 + span * k * k; dt = span * 2. * k / N; } // from below: short steps through the flat bases, so thin cloud does not break up into dots
 #endif
     vec3 p = o + d * t; float R = length(p), h = (R - a0) / (a1 - a0); float dn = dens(vec3(p.x, R - uR, p.z), h, 0.);
-    if (dn > 0.) { float od = 0., s = .05; vec3 q = p; for (int j = 0; j < 5; j++) { if (hi > .5 && j > 2) break; q += uSun * s; float hr = (length(q) - a0) / (a1 - a0); if (hr > 1. || hr < 0.) break; od += dens(vec3(q.x, length(q) - uR, q.z), hr, float(j)) * s; s *= 1.9; }
-      float ex = dn * 19.; float tau = od * 19.; float lt = exp(-tau) * ph * (1. - .75 * exp(-ex * .14)) * 1.6 + exp(-tau * .22) * phw * .70 + exp(-tau * .06) * .028; vec3 S = sunC * lt * 3.2 + mix(amB, amT, h) * (.35 + .65 * h) * .85;
+    if (dn > 0.) { float od = 0., s = .05; vec3 q = p; for (int j = 0; j < 5; j++) { if (hi > .5 && j > 2) break; q += toSun * s; float hr = (length(q) - a0) / (a1 - a0); if (hr > 1. || hr < 0.) break; od += dens(vec3(q.x, length(q) - uR, q.z), hr, float(j)) * s; s *= 1.9; }
+      float ex = dn * mix(19., 9., farC); float tau = od * mix(19., 13., farC); float lt = exp(-tau) * ph * (1. - .75 * exp(-ex * .14)) * 1.6 + exp(-tau * .22) * phw * .70 + exp(-tau * .06) * .028; vec3 S = sunC * lt * 3.2 + mix(amB, amT, h) * (.35 + .65 * h) * .85;
       float st = exp(-ex * dt); L += T * (1. - st) * S; tw += t * T * (1. - st); ww += T * (1. - st); T *= st; if (T < .01) break; }
     t += dt; }
   if (ww < 1e-4) return vec4(0.,0.,0.,1.); float dist = tw / ww; float al = 1. - T; // aerial perspective
-  float lowAir = exp(-min(uAlt, uDeck.x) / 4.); vec3 ax = exp(-dist * vec3(.010, .015, .024) * uHaze * (.4 + lowAir)); L = L * ax + skyBroad(normalize(vec3(d.x, max(d.y, uAlt > uDeck.y ? -1. : .012), d.z))) * al * (1. - ax);
+  float lowAir = exp(-min(uAlt, uDeck.x) / 4.); vec3 ax = exp(-dist * vec3(.010, .015, .024) * mix(1., 1.7, farC) * uHaze * (.4 + lowAir)); L = L * ax + skyBroad(normalize(vec3(d.x, max(d.y, uAlt > uDeck.y ? -1. : .012), d.z))) * al * (1. - ax);
   return vec4(L * farK, 1. - al * farK); }
 // ---------- thin layers on a shell hkm above the ground
 bool shell(vec3 d, float hkm, out float t, out vec3 Nn){ float r = uR + uAlt; t = r < uR + hkm ? sph(r, d.y, uR + hkm, 1.) : (d.y < 0. ? sph(r, d.y, uR + hkm, -1.) : -1.); if (t < 0. || (r < uR + hkm && d.y < 0. && sph(r, d.y, uR, -1.) > 0.)) return false; Nn = normalize(vec3(0., r, 0.) + d * t); return true; }
@@ -107,15 +108,16 @@ vec4 cirrus(vec3 d, float hkm){ float t; vec3 Nn; if (uCir <= 0. || !shell(d, hk
   float s1 = texture(tN2, q * vec2(.0050, .024)).g, s2 = texture(tN2, (q + vec2(q.y * .10, 0.)) * vec2(.013, .071) + .2).g, s3 = texture(tN2, (q - vec2(q.y * .16, 0.)) * vec2(.040, .21) + .6).b, soft = textureLod(tN2, p * .024 + .8, 0.).r;
   float fib = s1 * .40 + s2 * .33 + s3 * .27; float k = bank * smoothstep(.30, .80, fib * .72 + soft * .28 + (bank - .5) * .22); k = (k * .85 + bank * bank * .14) * min(uCir * 1.5, 1.); k = clamp(k, 0., .8) * clamp(4. * abs(d.y) + .12, 0., 1.) * exp(-t * .0032);
   float c = dot(d, uSun); vec3 S = warm(sunT(uR + hkm, dot(Nn, uSun))) * uE * (mix(hgx(c, .1), hgx(c, .72), .5) * 1.4 + .035) + uTo * .6; return thin(d, t, k, S, .8); }
-// altocumulus: rippled sheets of small cells, lit from below when the sun sits on the horizon
-// k is how thick the sheet is: broad heavy middles where the cells have grown together, thinning out to loose small ones, and rolls across the wind; nothing of one size
-float altoK(vec2 p){ vec2 w = p + (textureLod(tN2, p * .0041, 4.).rg - .5) * 14.; float bank = textureLod(tN2, w * .0044 + .15, 0.).r * .64 + textureLod(tN2, w * .013 + .5, 1.).r * .36; float m = smoothstep(.70 - uAlto * .34, 1.10 - uAlto * .34, bank); if (m <= 0.) return 0.;
-  vec2 rw = mat2(.55, .835, -.835, .55) * w, bend = (textureLod(tN2, w * .031, 2.).rg - .5); float core = smoothstep(.30, .85, m), roll = textureLod(tN2, rw * vec2(.012, .052) + bend * .10 + .2, 1.).r;
-  float big = textureLod(tN3, vec3(rw * vec2(.036, .062) + bend * .16, .55), 0.).g * .62 + textureLod(tN3, vec3(rw * vec2(.11, .16) + bend * .1, .2), 0.).g * .38, sm = textureLod(tN3, vec3(rw * vec2(.12, .19) + bend * .2, .3), 0.).g * .60 + textureLod(tN3, vec3(rw * vec2(.33, .47), .7), 0.).g * .40;
-  float loose = smoothstep(.60 - m * .30, .92 - m * .20, sm) * (.35 + .65 * smoothstep(.36, .62, roll)), full = .16 + 1.05 * smoothstep(.34, .80, big * .72 + roll * .34 + (sm - .5) * .16); return smoothstep(0., .22, m) * mix(loose * .62, full, core); }
+// altocumulus: a sheet of cells that hang together, lit from below when the sun sits on the horizon
+// k is how thick the sheet is. One field with detail at every scale (cells of a kilometre, lumps in them, torn shreds down to twenty metres) is cut at a height that falls towards the middle of a bank:
+// so the middle is closed cloud with folds in it, and outwards it opens into lanes and frays, instead of a smooth middle beside loose flakes of one size
+float altoK(vec2 p){ vec2 w = p + (textureLod(tN2, p * .0041, 4.).rg - .5) * 9.; float bank = textureLod(tN2, w * .0044 + .15, 0.).r * .62 + textureLod(tN2, w * .013 + .5, 0.).r * .38; float m = smoothstep(.63 - uAlto * .34, 1.15 - uAlto * .34, bank); if (m <= 0.) return 0.;
+  vec2 rw = mat2(.55, .835, -.835, .55) * w; vec3 t1 = textureLod(tN2, rw * .19 + .1, 0.).rgb; vec2 cu = rw + (t1.gb - .5) * vec2(.34, .20); // the wind pulls the shreds out along itself
+  float cell = clamp((textureLod(tN3, vec3(cu * vec2(.105, .150), .3), 0.).g - .28) * 2.6, 0., 1.), lump = textureLod(tN2, cu * vec2(.17, .26) + .4, 0.).g, shred = textureLod(tN2, cu * vec2(.30, .52) + .7, 0.).b, roll = textureLod(tN2, w * vec2(.047, .031) + .2, 0.).r;
+  float f = cell * .32 + lump * .32 + roll * .27 + shred * .09, cut = mix(.84, .16, pow(m, .62)), q = smoothstep(cut, cut + .52, f); return q * mix(.55, 1.3, m) * (.35 + 1.05 * f); }
 vec4 alto(vec3 d, float hkm){ float t; vec3 Nn; if (uAlto <= 0. || !shell(d, hkm, t, Nn) || t > 260.) return vec4(0.,0.,0.,1.); vec2 p = (d * t).xz + uSeed * 53. + vec2(uT * .012, 0.); float k = altoK(p); if (k <= .002) return vec4(0.,0.,0.,1.);
-  vec2 sd = normalize(uSun.xz + 1e-5); float k1 = altoK(p + sd * .7), k2 = altoK(p + sd * 2.4), k3 = altoK(p + sd * 7.); float mu = dot(Nn, uSun), c = dot(d, uSun); float lit = exp(-1.15 * (k1 * .7 + k2 * .6 + k3 * .4)) * (1. + .9 * clamp(k - k1, -.6, .8)); // what lies towards the sun takes its light: bright flank, dull lee, heavy middles slate
-  vec3 S = warm(sunT(uR + hkm, mu)) * uE * max(lit, .03) * (mix(hgx(c, .05), hgx(c, .62), .55) * 2.1 * (1. - .35 * min(k, 1.)) + .06) + uTo * .50 * (1. - .42 * min(k, 1.2)); float al = 1. - exp(-k * 3.2); al *= clamp(6. * abs(d.y), 0., 1.) * exp(-t * .006); return thin(d, t, al, S, .96); }
+  vec2 sd = normalize(uSun.xz + 1e-5); float k1 = altoK(p + sd * .16), k2 = altoK(p + sd * .75), k3 = altoK(p + sd * 3.4); float mu = dot(Nn, uSun), c = dot(d, uSun); float lit = exp(-1.25 * (k1 * .55 + k2 * .55 + k3 * .5)) * (1. + 1.5 * clamp(k - k1, -.5, .7)); // what lies towards the sun takes its light: bright flank, dull lee, heavy middles slate
+  vec3 S = warm(sunT(uR + hkm, mu)) * uE * max(lit, .03) * (mix(hgx(c, .05), hgx(c, .62), .55) * 2.5 * (1. - .35 * min(k, 1.)) + .07) + uTo * .52 * (1. - .42 * min(k, 1.2)); float al = 1. - exp(-k * 2.7); al *= clamp(6. * abs(d.y), 0., 1.) * exp(-t * .006); return thin(d, t, al, S, .96); }
 vec4 over(vec4 back, vec4 front){ return vec4(back.rgb * front.a + front.rgb, back.a * front.a); }
 `;
 const CLOUD_BAKE = `in vec2 vUv; layout(location=0) out vec4 o;
@@ -138,13 +140,28 @@ ${EARTH_TOP}
 ${REGION}
 #endif
 float glint(float x){ return x / (1. + x * mix(.8, 14., clamp(uAlt / 15., 0., 1.))); } // the eye never sees one flat white slab: from high up the path spreads and dims
+#ifdef REGION
+// the sea from a few kilometres up, in its place on the map: a swell from the open ocean, wind waves across it, and the lanes the wind draws. w: km, px: size of a pixel on the water in km. xy: slope, z: how steep the waves are that are too small to see, w: lanes
+vec4 seaNear(vec2 w, float px, vec3 d){ float gz = clamp(-d.y, .012, 1.), pa = px / gz; vec2 va = normalize(d.xz + 1e-6); /* seen flat, a pixel covers a long strip of water: waves along the line of sight are averaged much sooner than waves across it, or they shimmer */ vec2 g = vec2(0.); float lost = 0.; vec2 wob = (textureLod(tN2, w * .9 + .2, 4.).rg - .5) * 4. + (textureLod(tN2, w * 3.1 + .6, 3.).gb - .5) * 3.; float L = .132, a = .55, s = .0125;
+  for (int i = 0; i < 6; i++) { float k = 6.2832 / L, fi = float(i); vec2 D = vec2(cos(a), sin(a)); float ca = dot(D, va), x = px / L * length(vec2(ca / gz, sqrt(max(1. - ca * ca, 0.)))), fd = exp(-x * x * 9.); if (fd > .04) { float set = smoothstep(.25, .75, vn(w * (1.7 / L) * .16 + fi * 7.3 - D * uTime * .012)); float p = dot(w, D) * k - sqrt(.00981 * k) * uTime + dot(wob, vec2(1., -.6)) * (.5 + .12 * fi) + fi * 1.9; g += D * cos(p) * exp(sin(p) - 1.) * 1.6 * s * (.35 + .9 * set) * fd; } lost += s * s * (1. - fd * fd); L *= .60; s *= 1.38; a += i % 2 == 0 ? .75 : -1.05; }
+  mat2 R = mat2(.83, .56, -.56, .83); vec2 z = R * w; float f = 14.; for (int i = 0; i < 3; i++) { vec2 q = z * f * vec2(1., .5) + uTime * vec2(.010, .004) * float(i + 1); float e = 1. / 256., c = texture(tN2, q).g; g += (vec2(texture(tN2, q + vec2(e, 0.)).g - c, texture(tN2, q + vec2(0., e)).g - c) * R) * .42 / (1. + px * f * 14. + pa * pa * f * f * 14.); f *= 2.6; z = R * z; }
+  float ln = textureLod(tN2, z * vec2(.21, .62) + .1, 2.).g * .55 + textureLod(tN2, z * vec2(.9, 3.3) + .4, 1.5).r * .45; return vec4(g, lost, .5 + (ln - .5) / (1. + px * 700.)); }
+#endif
 vec3 seaCol(vec3 d, float t, vec3 T, vec3 S){ // open water from the beach to orbit
   vec3 P = vec3(0., uR + uAlt, 0.) + d * t, N = normalize(P); vec2 q = P.xz; float px = t * .0008;
+  float fine = 1., lane = .5, low = 0.;
+#ifdef REGION
+  q += uAt; low = uReg * (1. - smoothstep(2.5, 5.2, uAlt)); // the water stays where it is while the eye flies over it
+#endif
+  vec2 g = vec2(0.); float f = 9., am = .030; if (low < 1.) { vec2 q0 = q;
 #ifdef REGION
   q += (textureLod(tN2, q * .11 + .3, 2.).rg - .5) * 1.7 + (textureLod(tN2, q.yx * .37, 1.).gb - .5) * .5; // from a kilometre up the repeats of the wave picture would show
 #endif
-  vec2 g = vec2(0.); float f = 9., am = .030; for (int i = 0; i < 4; i++) { float fd = 1. / (1. + px * f * 3.); vec2 z = q * f * mat2(.8, .6, -.6, .8) + uTime * .02 * float(i + 1); g += (texture(tN2, z * .2).gb - .5) * am * 8. * fd; f *= 3.1; am *= .72; }
-  vec3 n = normalize(N + vec3(g.x, 0., g.y) * .32); float cv = max(dot(-d, n), .02); float F = .02 + .98 * pow(max(1. - cv, 0.), 5.) * .72; vec3 r = reflect(d, n); r.y = abs(r.y) + .02; r = normalize(r); vec3 h = normalize(uSun - d); float nh = clamp(dot(mix(N, n, .5), h), .05, 1.); float ro = mix(.012, .045, clamp(uAlt / 20., 0., 1.)); float gl = exp((nh*nh - 1.) / (nh*nh * ro)) / (3.14 * ro * pow(nh, 4.)) ;
+  for (int i = 0; i < 4; i++) { float fd = 1. / (1. + px * f * 3.); vec2 z = q * f * mat2(.8, .6, -.6, .8) + uTime * .02 * float(i + 1); g += (texture(tN2, z * .2).gb - .5) * am * 8. * fd; f *= 3.1; am *= .72; } q = q0; }
+#ifdef REGION
+  if (low > 0.) { vec4 w = seaNear(q, t * clamp(length(dFdx(d)), .00015, .0015), d); g = mix(g, w.xy / .32, low); fine = sqrt(w.z); lane = mix(.5, w.w, low); }
+#endif
+  vec3 n = normalize(N + vec3(g.x, 0., g.y) * .32); float cv = max(dot(-d, n), .02); float F = .02 + .98 * pow(max(1. - cv, 0.), 5.) * .72; vec3 r = reflect(d, n); r.y = abs(r.y) + .02 + low * (.04 + .8 * lane * fine) * (1. + cv); F *= 1. + low * (.5 - lane) * .9; r = normalize(r); vec3 h = normalize(uSun - d); float nh = clamp(dot(mix(N, n, .5), h), .05, 1.); float ro = mix(.012, .045, clamp(uAlt / 20., 0., 1.)); float gl = exp((nh*nh - 1.) / (nh*nh * ro)) / (3.14 * ro * pow(nh, 4.)) ;
   float sm = max(dot(N, uSun), 0.); vec3 sun = S * uE; vec3 deep = vec3(.0045, .017, .030) * (sun * sm + uTo * 3.); return (deep + skyBroad(r) * F + sun * glint(min(gl, 400.) * (.02 + .98 * pow(max(1. - max(dot(uSun, h), 0.), 0.), 5.)) * .25) * smoothstep(-.02, .05, uSun.y)) * T; }
 void main(){ vec3 d = normalize(vDir); vec2 uv = svUv(d); vec3 Lr = texture(tSV, uv).rgb, Lm = texture(tSM, uv).rgb, T = texture(tST, uv).rgb; float c = dot(d, uSun); vec3 L = Lr + Lm * phaseM(c); float r = uR + uAlt;
 #ifndef MARS
@@ -163,7 +180,7 @@ void main(){ vec3 d = normalize(vDir); vec2 uv = svUv(d); vec3 Lr = texture(tSV,
 #else
   if (d.y > 0.) { float az = atan(d.z, d.x) / 6.2831853; // the stored picture is coarse: shift the lookup by a fractal a texel or three wide, in the plane of the deck, so every edge stays ragged when magnified
     vec2 dp = d.xz / (d.y + .07); vec2 wv = (texture(tN2, dp * .55).gb - .5) * 1.0 + (texture(tN2, dp * 1.9 + .3).gb - .5) * .7 + (texture(tN2, dp * 6.1 + .7).gb - .5) * .45;
-    vec2 cu = vec2(fract(az), sqrt(asin(d.y) / 1.5707963)); cl = textureGrad(tCl, cu + wv * vec2(2.4, 1.8) / uClW * smoothstep(0., .05, d.y), vec2(0.), vec2(0.)); }
+    vec2 cu = vec2(fract(az), sqrt(asin(d.y) / 1.5707963)); cl = textureGrad(tCl, cu + wv * vec2(2.4 / max(length(d.xz), .16), 1.8) / uClW * smoothstep(0., .05, d.y), vec2(0.), vec2(0.)); }
 #endif
 #endif
   if (gr) { vec3 P = vec3(0., r, 0.) + d * tg; vec3 N = normalize(P); vec3 S = sunT(uR + .01, dot(N, uSun));

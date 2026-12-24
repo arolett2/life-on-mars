@@ -1,5 +1,6 @@
 // MARS SURFACE: Concord Field, the road, the gate of Novy Rassvet and what lies between them.
 // x east, z south, y up. Field at (0, 300), gate portal at (60, -13, -345). Parts live in ./mars/*.
+import { Coupling, fuelBox } from '../lib/people/jobs.js';
 import * as THREE from 'three';
 import { loadSet } from '../core/set.js';
 import { createLight, createDevils, createGlows, createShadowProxies } from './mars/light.js';
@@ -129,8 +130,8 @@ export default { id: 'mars', async load(ctx, progress) {
   for (const k in views) { const v = views[k], s0 = v.setup; v.setup = () => { inst.test = k === 'sunset' ? 0.112 : null; const e = inst.test ?? (k === 'sunset' ? 0.112 : 0.295); el = e; light.setElevation(e); T.uniforms.uSunEl.value = e; s0?.(); }; }
 
   // ---- people at work on the field: two talk over the landing at the pad's edge, one kneels at the fuel line
-  const folk = []; for (const [id, x, z, tx, tz, anim, o] of [['suited_01', -18.0, 295.6, -16.9, 294.6, 'talk'], ['suited_02', -16.7, 294.4, -18.0, 295.5, 'talk'], ['suited_03', 20.2, 290.6, 21.3, 291.9, 'crouch_work']]) try {
-    const f = await ctx.people?.spawnPerson?.(ctx, id, { pos: [x, T.heightAt(x, z) + padH(x, z), z], yaw: face(x, z, tx, tz), anim, parent: scene, dust: 1, ground: (a, b) => T.heightAt(a, b) + padH(a, b), ...o }); if (f?.root) { folk.push(f); dust.coat(f.root, 0.62); } } catch (e) { console.warn('field crew: ' + e.message); }
+  let fuel = null; const folk = []; for (const [id, x, z, tx, tz, anim, o] of [['suited_01', -18.0, 295.6, -16.9, 294.6, 'talk'], ['suited_02', -16.7, 294.4, -18.0, 295.5, 'talk'], ['suited_03', 20.2, 290.6, 21.3, 291.9, 'crouch_work']]) try {
+    const f = await ctx.people?.spawnPerson?.(ctx, id, { pos: [x, T.heightAt(x, z) + padH(x, z), z], yaw: face(x, z, tx, tz), anim, parent: scene, dust: 1, ground: (a, b) => T.heightAt(a, b) + padH(a, b), ...o }); if (f?.root) { folk.push(f); dust.coat(f.root, 0.62); if (id === 'suited_03') { const d = new THREE.Vector3(tx - x, 0, tz - z).normalize(), bx = x + d.x * 0.62, bz = z + d.z * 0.62, box = fuelBox(ctx.mats, new THREE.Vector3(bx, T.heightAt(bx, bz) + padH(bx, bz) - 0.02, bz), d); f.root.updateMatrixWorld(true); f.root.attach(fuel = box.group); /* seen and unseen together with whoever works at it */ dust.coat(box.group, 0.5); new Coupling(f, ctx.engine.camera, box); } } } catch (e) { console.warn('field crew: ' + e.message); }
   { const s = light.wide.shadow, f = s.updateMatrices; s.updateMatrices = function (x) { for (const p of folk) p.root.visible = false; return f.call(this, x); }; } // people only cast in the sharp cascade; they are shown again before the next frame
   let told = false; const crewTalk = () => { if (told || !(rover.flew > 1.45) || rover.driving || player.mode !== 'walk' || ui.choosing || ctx.story?.run) return; const f = folk[0]?.root.position; if (!f || Math.hypot(f.x - player.pos.x, f.z - player.pos.z) > 5) return; told = true; ui.subtitle('Field crew', 'We watched you from here. All four wheels, and sky underneath. We put down our tea.', 6); };
   let el = 0.295, elT = 0.295, gateArrival = false, settled = 0, stepN = 0, prevStep = 0, windT = 0; const cam = engine.camera;
@@ -155,7 +156,7 @@ export default { id: 'mars', async load(ctx, progress) {
       ice.update(dt, t); survey.update(dt, t); trails.update(dt, t); rest(dt); crewTalk(dt); windT += dt; if (settled < 3) settled++;
     },
     exit() { trails.exit(); survey.exit(); ice.exit(); keep(player.pos.toArray(), player.yaw); ctx.audio.setMuffle?.(0); ctx.audio.suit?.(false); ctx.audio.stopAll?.(1); player.heightAt = null; player.inSuit = false; ui.instrument(null); },
-    dispose() { offPlates(); lamps.dispose(); beams.dispose(); bay.dispose(); folk.forEach((f) => f.dispose?.()); light.dispose(); T.dispose(); rocks.dispose(); cliffs.dispose(); dust.dispose(); far.dispose(); tracks.dispose(); rover.dispose(); trails.dispose(); survey.dispose(); ice.dispose(); Object.values(sets).forEach((s) => s.dispose()); scene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); } };
+    dispose() { offPlates(); lamps.dispose(); beams.dispose(); bay.dispose(); if (fuel) scene.attach(fuel); folk.forEach((f) => f.dispose?.()); light.dispose(); T.dispose(); rocks.dispose(); cliffs.dispose(); dust.dispose(); far.dispose(); tracks.dispose(); rover.dispose(); trails.dispose(); survey.dispose(); ice.dispose(); Object.values(sets).forEach((s) => s.dispose()); scene.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); } };
   // everything that depends on the final camera is brought up to date right before the frame is drawn
   T.mesh.onBeforeRender = () => {}; const ob = scene.onBeforeRender; void ob;
   scene.onBeforeRender = () => proxies.hide();

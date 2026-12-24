@@ -5,7 +5,7 @@
 //   a.air = { pos: Vector3 of the hips, q: Quaternion }      where the hips are in the world, whatever the clip does (null: people.js places the feet as usual)
 //   a.pose = { glide: 0..1, perch: 0..1 }        shapes of the body in weightlessness, mixed over the clip
 //   a.reach('L', { pos, f, t, pole, kind, curl, bone }, sec, { lift })   the hand goes there and stays: pos in the world, f where the fingers point, t where the thumb points
-//        kind: 'grip' (closed round something) | 'palm' (flat on it) | 'tip' (the end of the forefinger) | 'pinch'.     bone: pos, f, t and pole belong to that bone, in body axes (x left, y up, z front)
+//        kind: 'grip' (closed round something; r: its radius, then the fingers close until they lie on it) | 'palm' (flat on it) | 'tip' (the end of the forefinger) | 'pinch'.     bone: pos, f, t and pole belong to that bone, in body axes (x left, y up, z front)
 //   a.free('L', sec)   back to what the clip does          a.touching('L') true when it has arrived
 //   a.load             what the body feels, in g, the way things fall (0, -1, 0 is standing on Earth)       a.shake  0..1.5
 import * as THREE from 'three';
@@ -14,6 +14,7 @@ const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Q
 // how far each finger closes, thumb first
 export const CURL = { rest: [0.25, 0.35, 0.42, 0.48, 0.5], flat: [0.05, 0.06, 0.04, 0.05, 0.08], grip: [0.95, 1.35, 1.4, 1.42, 1.4], hook: [0.5, 1.15, 1.2, 1.2, 1.15], point: [0.75, 0.10, 1.25, 1.35, 1.35], pinch: [0.75, 0.72, 0.78, 0.9, 1.0], hold: [0.7, 0.85, 0.9, 0.95, 0.95] };
 const KIND = { grip: 'grip', palm: 'flat', tip: 'point', pinch: 'pinch' };
+const FAN = [0.25, 0.42, 0.45, ...Array(4).fill([0.62, 1.0, 0.75]).flat()], flat = (C) => (C.length === 15 ? C : FAN.map((x, i) => x * C[Math.floor(i / 3)])); // one number per finger -> one per joint
 const spring = (s, to, w, z, dt) => { const n = Math.max(1, Math.ceil(dt / 0.012)), h = dt / n; for (let i = 0; i < n; i++) { s.v += ((to - s.x) * w * w - 2 * z * w * s.v) * h; s.x += s.v * h; } return s.x; };
 const mix3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
@@ -30,15 +31,16 @@ export class Acting {
   }
   // ------------------------------------------------------------- the hands
   reach(side, g, sec = 0.6, { lift = 0.05 } = {}) {
-    const h = this.hands[side]; h.a = h.cur && h.w > 0.02 ? { ...h.cur, frozen: true } : null; h.b = { f: [0, 0, 1], t: [side === 'L' ? -1 : 1, 0, 0], pole: [side === 'L' ? 0.6 : -0.6, -0.8, -0.3], local: !!g.bone, kind: 'grip', ...g }; h.b.curlA = Array.isArray(g.curl) ? g.curl : CURL[g.curl || KIND[h.b.kind]]; h.k = 0; h.sec = Math.max(0.05, sec); h.lift = lift; h.w0 = h.w; h.w1 = 1; return h;
+    const h = this.hands[side]; h.a = h.cur && h.w > 0.02 ? { ...h.cur, frozen: true } : null; h.b = { f: [0, 0, 1], t: [side === 'L' ? -1 : 1, 0, 0], pole: [side === 'L' ? 0.6 : -0.6, -0.8, -0.3], local: !!g.bone, kind: 'grip', ...g }; h.b.curlA = flat(Array.isArray(g.curl) ? g.curl : g.r && !g.curl ? this.p.wrap(side, g.r).C : CURL[g.curl || KIND[h.b.kind]]); h.k = 0; h.sec = Math.max(0.05, sec); h.lift = lift; h.w0 = h.w; h.w1 = 1; return h;
   }
   free(side, sec = 0.7) { const h = this.hands[side]; if (h.w1 === 0) return; h.a = null; h.w0 = h.w; h.w1 = 0; h.kw = 0; h.k = 1; h.sec = sec; h.going = true; }
   touching(side) { const h = this.hands[side]; return h.w1 === 1 && h.k >= 0.97; }
   // the point of the hand that does the touching, from the wrist, in the axes of the hand at rest
-  offset(side, kind, curl) {
+  offset(side, kind, curl, r) {
+    if (r && kind === 'grip') return this.p.wrap(side, r).at; curl = flat(curl);
     const p = this.p, key = side + kind + curl.join(); if (this.off[key]) return this.off[key]; const H = p.handRest[side], palm = H.grip.dot(H.f); let o;
     if (kind === 'grip') o = H.grip.clone(); else if (kind === 'palm') o = H.f.clone().multiplyScalar(palm * 0.72).addScaledVector(H.n, 0.022);
-    else { const tip = (k) => { const ax = (k ? v1.crossVectors(H.f, H.n) : v1.crossVectors(H.t, H.n)).normalize().clone(), x = V(), q = p.restW[p.ix[side + ' Hand']].clone(); for (const seg of ['', '1', '2']) { const i = p.ix[`${side} Finger${k}${seg}`]; x.add(v2.copy(p.offs[i]).applyQuaternion(q)); const amt = curl[k] * (k ? [0.62, 1.0, 0.75] : [0.25, 0.42, 0.45])[seg === '' ? 0 : +seg]; q1.copy(p.restW[i]).invert(); q2.setFromAxisAngle(v3.copy(ax).applyQuaternion(q1), amt); q.multiply(q1.fromArray(p.rest, i * 4)).multiply(q2); } return x.add(V(0.024, 0, 0).applyQuaternion(q)); };
+    else { const tip = (k) => { const ax = (k ? v1.crossVectors(H.f, H.n) : v1.crossVectors(H.t, H.n)).normalize().clone(), x = V(), q = p.restW[p.ix[side + ' Hand']].clone(); for (const seg of ['', '1', '2']) { const i = p.ix[`${side} Finger${k}${seg}`]; x.add(v2.copy(p.offs[i]).applyQuaternion(q)); const amt = curl[k * 3 + (+seg)]; q1.copy(p.restW[i]).invert(); q2.setFromAxisAngle(v3.copy(ax).applyQuaternion(q1), amt); q.multiply(q1.fromArray(p.rest, i * 4)).multiply(q2); } return x.add(V(0.024, 0, 0).applyQuaternion(q)); };
       o = tip(1); if (kind === 'pinch') o.lerp(tip(0), 0.5); else o.addScaledVector(H.n, 0.006); }
     return (this.off[key] = o);
   }
@@ -46,7 +48,7 @@ export class Acting {
     const p = this.p; if (g.frozen) return g; let pos, dir;
     if (g.bone) { const i = p.ix[g.bone]; q3.copy(p.W[i]).multiply(q2.copy(p.restW[i]).invert()); const q = q3.clone(); pos = V(...g.pos); if (g.sway) { const T = p.t + (side === 'L' ? 0 : 2.4); pos.x += 0.016 * Math.sin(T * 0.53); pos.y += 0.022 * Math.sin(T * 0.41 + 1); pos.z += 0.012 * Math.sin(T * 0.37 + 2); } pos = pos.applyQuaternion(q).add(p.X[i]).toArray(); dir = (d) => V(...d).applyQuaternion(q).toArray(); }
     else { const w = g.pos.isObject3D ? g.pos.getWorldPosition(v1) : g.pos.isVector3 ? v1.copy(g.pos) : v1.set(...g.pos); pos = p.inner.worldToLocal(w).toArray(); if (g.local) dir = (d) => d; else { p.inner.getWorldQuaternion(q3).invert(); const q = q3.clone(); dir = (d) => V(...d).applyQuaternion(q).toArray(); } }
-    return { pos, f: dir(g.f), t: dir(g.t), pole: g.local || !g.poleWorld ? g.pole : dir(g.pole), off: this.offset(side, g.kind, g.curlA), curlA: g.curlA };
+    return { pos, f: dir(g.f), t: dir(g.t), pole: g.local || !g.poleWorld ? g.pole : dir(g.pole), off: this.offset(side, g.kind, g.curlA, g.r), curlA: flat(g.curlA) };
   }
   hand_(Q, P, dt, side) {
     const h = this.hands[side], p = this.p; if (h.w1 === 0 && h.w <= 0.004) { h.w = 0; h.cur = null; return; }
@@ -60,13 +62,14 @@ export class Acting {
     p.fk(Q, P); const wr = v1.copy(p.X[p.ix[side + ' Hand']]), S = p.X[p.ix[side + ' UpperArm']], to = v2.set(...c.pos).sub(S), far = to.length() - (this.armLen ||= p.X[p.ix['L UpperArm']].distanceTo(p.X[p.ix['L Forearm']]) + p.X[p.ix['L Forearm']].distanceTo(p.X[p.ix['L Hand']]) + 0.05); h.short = far > -0.03 && h.w1 ? Math.min(0.6, far + 0.03) * w : 0; h.dir = to.normalize().clone(); void wr;
   }
   fingers(Q, side, C, w) { const p = this.p, H = p.handRest[side], ax = V().crossVectors(H.f, H.n).normalize(), th = V().crossVectors(H.t, H.n).normalize();
-    for (let k = 0; k < 5; k++) for (const seg of ['', '1', '2']) { const i = p.ix[`${side} Finger${k}${seg}`], amt = C[k] * (k ? [0.62, 1.0, 0.75] : [0.25, 0.42, 0.45])[seg === '' ? 0 : +seg]; q1.copy(p.restW[i]).invert(); q2.setFromAxisAngle(v1.copy(k ? ax : th).applyQuaternion(q1), amt); q1.fromArray(p.rest, i * 4).multiply(q2); q3.fromArray(Q, i * 4).slerp(q1, w).toArray(Q, i * 4); } }
+    for (let k = 0; k < 5; k++) for (const seg of ['', '1', '2']) { const i = p.ix[`${side} Finger${k}${seg}`], amt = C[k * 3 + (+seg)]; q1.copy(p.restW[i]).invert(); q2.setFromAxisAngle(v1.copy(k ? ax : th).applyQuaternion(q1), amt); q1.fromArray(p.rest, i * 4).multiply(q2); q3.fromArray(Q, i * 4).slerp(q1, w).toArray(Q, i * 4); } }
   press(side) { const h = this.hands[side]; h.press = true; h.pk = 0; }
 
   // ------------------------------------------------------------- the body, once per frame, after the clip and before the head
   shape(name) { if (this.poses[name]) return this.poses[name]; const p = this.p, s = p.special('float'), Q = new Float32Array(s.Q), P = [...s.p], R = (...a) => p.rot(Q, P, ...a);
     if (name === 'glide') { R('Spine', 1, 0, 0, -0.10); R('Spine1', 1, 0, 0, -0.08); R('Neck', 1, 0, 0, -0.22); R('Head', 1, 0, 0, -0.25); for (const s2 of 'LR') { const k = s2 === 'L' ? 1 : -1; R(s2 + ' Thigh', 1, 0, 0, 0.80 + 0.10 * k); R(s2 + ' Thigh', 0, 0, 1, -0.08 * k); R(s2 + ' Calf', 1, 0, 0, -0.62 + 0.16 * k); R(s2 + ' Foot', 1, 0, 0, 0.25); } }
-    if (name === 'perch') { R('Spine1', 1, 0, 0, 0.06); for (const s2 of 'LR') { const k = s2 === 'L' ? 1 : -1; R(s2 + ' Thigh', 1, 0, 0, 0.42 + 0.07 * k); R(s2 + ' Calf', 1, 0, 0, -0.50 - 0.1 * k); R(s2 + ' Foot', 1, 0, 0, -0.2); } }
+    if (name === 'perch') { R('Spine1', 1, 0, 0, 0.05); for (const s2 of 'LR') { const k = s2 === 'L' ? 1 : -1; R(s2 + ' Thigh', 1, 0, 0, 0.06 + 0.17 * k); R(s2 + ' Thigh', 0, 0, 1, 0.07 * k); R(s2 + ' Calf', 1, 0, 0, 0.05 + 0.16 * k); R(s2 + ' Foot', 1, 0, 0, 0.10); } } // half folded, one knee higher than the other
+    if (name === 'stand') { R('Spine1', 1, 0, 0, 0.06); for (const s2 of 'LR') { const k = s2 === 'L' ? 1 : -1; R(s2 + ' Thigh', 1, 0, 0, 0.42 + 0.07 * k); R(s2 + ' Calf', 1, 0, 0, -0.50 - 0.1 * k); R(s2 + ' Foot', 1, 0, 0, -0.2); } } // pulled straight by something
     if (name === 'curl') { R('Spine1', 1, 0, 0, 0.12); R('Neck', 1, 0, 0, 0.10); for (const s2 of 'LR') { const k = s2 === 'L' ? 1 : -1; R(s2 + ' Thigh', 1, 0, 0, -0.55 + 0.09 * k); R(s2 + ' Calf', 1, 0, 0, 0.45); } }
     return (this.poses[name] = Q); }
   body(Q, P, dt, T) {
@@ -92,6 +95,7 @@ export class Acting {
       if (Math.abs(L.x) + Math.abs(L.y) + Math.abs(L.z) > 0.003) { for (const [nm, w] of [['Spine', 0.45], ['Spine1', 0.35], ['Spine2', 0.2]]) { R(nm, 1, 0, 0, L.z * w); R(nm, 0, 0, 1, -L.x * w); R(nm, 0, 1, 0, -L.y * w * 0.8); } R('Neck', 1, 0, 0, -L.z * 0.6); } }
     if (this.headW > 0.004) { // the head against its cushion: never inside it, and under load pressed to it. head: how far the front of the cushion lies behind the hips
       const sc = p.def.scale || 1, hd = p.ix.Head, i0 = p.ix.Spine; for (let n2 = 0; n2 < 2; n2++) { p.fk(Q, P); v1.set(0.088, 0.012, 0).applyQuaternion(p.W[hd]).add(p.X[hd]); const pen = P[2] - this.slideW - this.headAt / sc + 0.112 - v1.z, w = (pen > 0 ? 1 : clamp((kb - 0.12) * 1.6, 0, 1)) * this.headW; if (Math.abs(pen * w) < 0.001) break; const a = clamp(pen * w / Math.max(0.3, v1.y - p.X[i0].y), -0.3, 0.45); R('Spine', 1, 0, 0, a * 0.55); R('Spine2', 1, 0, 0, a * 0.35); R('Neck', 1, 0, 0, a * 0.35); R('Head', 1, 0, 0, -a * 0.8); } }
+    if (none > 0.3 && this.air?.free) { const k = (none - 0.3) / 0.7, held = this.feet && !this.feet.off ? this.feet : {}; for (const s of 'LR') if (!held[s]) { const g = s === 'L' ? 0 : 2.3; R(s + ' Thigh', 1, 0, 0, k * 0.11 * n(0.47, g)); R(s + ' Thigh', 0, 0, 1, k * 0.05 * n(0.39, g + 1)); R(s + ' Calf', 1, 0, 0, k * 0.16 * n(0.47, g - 0.9)); R(s + ' Foot', 1, 0, 0, k * 0.10 * n(0.53, g + 2)); } R('Spine', 0, 1, 0, k * 0.045 * n(0.33, 4)); R('Spine1', 0, 0, 1, k * 0.03 * n(0.41, 1)); for (const s of 'LR') if (this.hands[s].w1 === 0) { const g = s === 'L' ? 1 : 3.7; R(s + ' UpperArm', 1, 0, 0, k * 0.09 * n(0.44, g)); R(s + ' Forearm', 1, 0, 0, k * 0.12 * n(0.44, g - 0.8)); R(s + ' Hand', 1, 0, 0, k * 0.12 * n(0.51, g + 1)); } } // what is not held on to swings a little by itself
     if (this.air) this.place(P);
     p.blob.visible = p.o.shadow !== false && !(this.air && this.air.free); p.inner.updateWorldMatrix(true, false);
     { const on = this.feet && !this.feet.off; if (on) this.held = this.feet; this.feetW = clamp(this.feetW + (on ? 0.75 : -1.1) * dt, 0, 1); if (!on && this.feetW <= 0) this.held = null; if (this.held) p.fk(Q, P); if (this.held) for (const s of 'LR') { const x = this.held[s]; if (!x) continue; const i = p.ix[s + ' Foot'], to = p.inner.worldToLocal(v1.copy(x)).clone(), cur = p.X[i].clone().lerp(to, mj(this.feetW)), q = p.W[i].clone(); p.legIK(Q, P, s, cur, q); p.fk(Q, P); } }

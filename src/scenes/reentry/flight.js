@@ -34,7 +34,7 @@ export const sunAt = (m, lat, lon, out = V(0, 0, 0)) => sunPort(m, out).applyMat
 
 // ------------------------------------------------------------- how she lies in the air. Tail first: the shield goes ahead, the nose looks back along the way she came, 17 degrees off the wind, and that is what lifts her. The load goes along the hull, from the shield to the nose
 const TRIM = Math.atan(0.30), d = V(0, 0, 0), l = V(0, 0, 0), r = V(0, 0, 0), n = V(0, 0, 0), f = V(0, 0, 0), mx = new THREE.Matrix4(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), ax = V(BACK.z, 0, -BACK.x);
-export const LOOK = 24; // the big windows look away from the lift: down at the Earth when she is upright, at the edge of the world when she lies on her side; turned by this much, so that there is always a horizon in one of them
+export const LOOK = 35; // the big windows look away from the lift: down at the Earth when she is upright, at the edge of the world when she lies on her side; turned by this much, so that there is always a horizon in one of them
 export function attitudeHigh(out, N, bank) {
   const p = N.path * DEG; bearing(N.heading, d).multiplyScalar(Math.cos(p)).setY(Math.sin(p)); bearing(N.heading + 90, r); l.crossVectors(r, d).normalize(); // l: up, square to the way; r: right
   const b = bank * DEG; f.copy(l).multiplyScalar(Math.cos(b)).addScaledVector(r, Math.sin(b)); n.copy(d).multiplyScalar(-Math.cos(TRIM)).addScaledVector(f, Math.sin(TRIM)); // n: the hull's axis

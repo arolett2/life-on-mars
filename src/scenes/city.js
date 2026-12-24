@@ -3,9 +3,10 @@
 import * as THREE from 'three';
 import { loadSet } from '../core/set.js';
 import { calm } from './calm.js';
-import { clear, dress } from './city_props.js';
-import { heapRock, breakUp } from './city_rock.js';
-import { vaultMesh, vaultMaterial, skyGlass } from './city_vault.js';
+import { clear, dress, floodFaces } from './city_props.js';
+import { heap } from './city_rock.js';
+import { makeWater, makePuffs, waterU } from './city_water.js';
+import { vaultMesh, vaultMaterial, onRib, onSkin, skyGlass } from './city_vault.js';
 import { road } from './city_road.js';
 import { contactMap, useContact } from '../lib/contact.js';
 import { applyProbe, basePatch, cloneMaterial } from '../core/shading.js';
@@ -92,36 +93,7 @@ function makeWindows(list) {
   const me = new THREE.InstancedMesh(geo, mat, n); list.forEach((w, i) => { q.setFromAxisAngle(up, w[3]); m.compose(V(w[0], w[1], w[2]), q, new THREE.Vector3(w[4], w[5], 1)); me.setMatrixAt(i, m); A.set([w[4], w[5], w[6], w[7]], i * 4); B[i] = w[8]; });
   geo.setAttribute('aW', new THREE.InstancedBufferAttribute(A, 4)); geo.setAttribute('aS', new THREE.InstancedBufferAttribute(B, 1)); me.frustumCulled = false; me.name = 'windows'; return me;
 }
-const timeU = { value: 0 }, jetU = { value: 1 }; // jetU: 0 the fountain coughs, 1 there is water in it again
-
-function makeWater([x, y, z, r0, r1]) {
-  const g = new THREE.RingGeometry(r0 - 0.6, r1 + 0.02, 96, 6); g.rotateX(-Math.PI / 2); const m = new THREE.MeshStandardMaterial({ color: 0x060d0d, roughness: 0.045, metalness: 0, transparent: true, opacity: 0.80 });
-  m.onBeforeCompile = function (s, r) { basePatch.call(this, s, r); s.uniforms.uTimeW = timeU; s.uniforms.uJetW = jetU;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <project_vertex>', '#include <project_vertex>\nvWp = (modelMatrix * vec4(position, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp; uniform float uTimeW, uJetW; ${NOISE}
-      float wv(vec2 p) { float t = uTimeW, a = atan(p.y, p.x), l = length(p); float k = 0.; float s = floor(a / .5236 + .5) * .5236; vec2 j = vec2(cos(s), sin(s)) * 5.6; float d = length(p - j); k += sin(d * 24. - t * 8.) * exp(-d * 1.3) * .012 + sin(d * 41. - t * 11. + s) * exp(-d * 2.4) * .006; k += vn(p * 1.7 + t * .55) * .030 + vn(p * 4.3 - t * .9) * .014 + vn(p * 11. + t * 1.7) * .005 * exp(-abs(l - 5.6)); return k; }
-      float churn(vec2 p) { float a = atan(p.y, p.x), s = floor(a / .5236 + .5) * .5236; float d = length(p - vec2(cos(s), sin(s)) * 5.12); return exp(-d * d * 5.5); }`)
-      .replace('#include <normal_fragment_maps>', `{ vec2 p = vWp.xz - vec2(${x.toFixed(2)}, ${(-y).toFixed(2)}); float e = .02, h = wv(p); vec3 nw = normalize(vec3(h - wv(p + vec2(e, 0.)), e, h - wv(p + vec2(0., e)))); normal = normalize((viewMatrix * vec4(nw, 0.)).xyz); float ch = churn(p) * (.10 + .90 * uJetW); float fo = smoothstep(.42, .80, vn(p * 9. + vec2(uTimeW * .7, -uTimeW)) * .55 + vn(p * 23. - uTimeW * 1.6) * .45) * ch; diffuseColor = mix(diffuseColor, vec4(.62, .64, .62, 1.), fo * .55); roughnessFactor = mix(roughnessFactor, .5, fo); }`); };
-  m.customProgramCacheKey = () => 'city-water'; const o = new THREE.Mesh(g, m); o.position.copy(V(x, y, z)); o.renderOrder = 1; return o;
-}
-
-// camera-facing soft sprites: steam, fountain spray, dust in the beam
-function makePuffs(items, pool) { // {p, kind 0 steam 1 jet 2 mote, seed, dir}
-  const n = items.length, g = new THREE.InstancedBufferGeometry(), b = new THREE.PlaneGeometry(1, 1); g.index = b.index; g.setAttribute('position', b.attributes.position); g.setAttribute('uv', b.attributes.uv); const P = new Float32Array(n * 4), K = new Float32Array(n * 4);
-  items.forEach((o, i) => { P.set([o.p.x, o.p.y, o.p.z, o.seed], i * 4); K.set([o.kind, o.s || 1, o.a || 0, 0], i * 4); }); g.setAttribute('aP', new THREE.InstancedBufferAttribute(P, 4)); g.setAttribute('aK', new THREE.InstancedBufferAttribute(K, 4)); g.instanceCount = n;
-  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: timeU, uJet: jetU, uPool: { value: pool } }, vertexShader: `attribute vec4 aP, aK; varying vec2 vUv; varying vec4 vC; varying float vSd; uniform float uT, uJet; uniform vec3 uPool;
-    // forward scatter: drops between the eye and a lamp glow, the rest stay grey; the brass sun lamps sit in the middle and under the rim
-    vec3 LIT(vec3 p) { vec3 v = normalize(p - cameraPosition), L = normalize(uPool + vec3(0., 1.6, 0.) - p); float f = pow(max(dot(v, L), 0.), 3.), low = exp(-max(p.y - uPool.y, 0.) * 1.6); return vec3(.34, .36, .37) + vec3(1., .72, .46) * (f * .75 + low * .42); }
-    void main() { vUv = uv; vSd = aP.w; vec3 p = aP.xyz; float s, a, r = 0.; vec3 c = vec3(1.), st = vec3(0.); float uG = mix(.5, 1., uJet);
-      if (aK.x < .5) { float l = fract(uT * .11 + aP.w); p += vec3(.35 * l * sin(aP.w * 40. + uT * .3), l * 2.8, .3 * l * cos(aP.w * 31.)); s = .35 + l * 1.5; a = .06 * smoothstep(0., .12, l) * (1. - l) * (1. - l); c = vec3(.55, .40, .27); r = aP.w * 6.28 + uT * .15; }
-      else if (aK.x < 1.5) { float v0 = mix(.85 + .25 * sin(uT * 1.7 + aK.z * 5.), 2.75, uJet), rt = uT * .8 / mix(.45, 1.45, uJet) + aP.w, l = fract(rt), t = l * v0 / 1.9; vec2 o = vec2(cos(aK.z), sin(aK.z)); vec3 R = fract(sin(aP.w * vec3(9131.7, 7717.3, 5303.9)) * 43758.5) - .5, Q = R * abs(R) * 4.; float v = v0 + (.16 * R.z + .05 * sin(floor(rt) * 2.4 + aK.z)) * uJet; p.y += v * t - 1.85 * t * t; float br = smoothstep(.10, .70, l); p.xz -= o * t * (.42 + .10 * Q.z); p.xz += Q.xy * (.016 + .030 * t + .15 * br * t); s = mix(.017, .0055 + .010 * fract(aP.w * 911.) * fract(aP.w * 911.), br); a = mix(.30, .50, br) * smoothstep(-.02, .03, p.y - aP.y) * uG; c = LIT(p); st = vec3(-o.x * .42, v - 3.7 * t, -o.y * .42) * mix(.030, .013, br); }
-      else if (aK.x > 2.5) { float l = fract(uT * .30 + aP.w); vec2 o = vec2(cos(aK.z), sin(aK.z)); p.xz -= o * (.15 + .55 * l) + vec2(sin(aP.w * 50.), cos(aP.w * 70.)) * .16; p.y += (aK.y > 1.5 ? .05 : .55) * (1. - l * .3) + .15 * sin(aP.w * 30.); s = .20 + .42 * l; a = .115 * sin(l * 3.1416) * uJet; c = LIT(p); r = aP.w * 6.28; }
-      else { p += .35 * vec3(sin(uT * .11 + aP.w * 50.), sin(uT * .07 + aP.w * 80.), cos(uT * .09 + aP.w * 30.)); s = .012 * aK.y; a = .55; c = vec3(1.7, 1.35, 1.0); }
-      vC = vec4(c, a); vec4 mv = viewMatrix * vec4(p, 1.); vec2 q = position.xy; q = vec2(q.x * cos(r) - q.y * sin(r), q.x * sin(r) + q.y * cos(r));
-      if (aK.x > .5 && aK.x < 1.5) { vec2 d = (viewMatrix * vec4(st, 0.)).xy; float L = length(d); d = L > 1e-4 ? d / L : vec2(0., 1.); float px = -mv.z * .0011; a *= min(1., s / px); s = max(s, px); mv.xy += d * q.y * (s + L * 2.) + vec2(d.y, -d.x) * q.x * s; } else mv.xy += q * s; gl_Position = projectionMatrix * mv; }`,
-  fragmentShader: `varying vec2 vUv; varying vec4 vC; varying float vSd; uniform float uT; ${NOISE} void main() { vec2 q = vUv * 2. - 1.; float d = max(0., 1. - dot(q, q)); float k = vSd < -1. ? 1. : vC.a > .14 ? 1. : smoothstep(.25, .8, fbm(vUv * 2.6 + vSd * 40. - vec2(0., uT * .1))) * 1.8; gl_FragColor = vec4(vC.rgb, d * d * vC.a * k); }` });
-  const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 5; return o;
-}
+const { timeU, jetU } = waterU;
 
 // ---- dust drifting in the beam: sheets across the shaft, each hidden by whatever stands before it, so it never becomes one white cone
 function makeBeam(data, dir) {
@@ -188,6 +160,20 @@ function roomSeen(id, x, y) {
   return false;
 }
 
+// lamps whose light reaches the bare ground: the row along the far road, those at the corners of the square
+const POSTS = [...Array.from({ length: 20 }, (_, i) => V(i % 2 ? 20.6 : 15.4, 118 + 9 * (i >> 1), 4.8)), V(-19.5, 92.5, 4.6), V(-17.5, 101, 5), V(19.5, 92.5, 4.6), V(20.6, 104, 4.8), V(-19, 46.5, 4.6), V(19.5, 57.5, 4.6), V(-19.5, 77.5, 4.6)];
+// the baked ribs of the vault, ragged and cut off 6 m above the ground: city_vault.js casts new ones; the ring of the skylight stays
+function cutRibs(list) {
+  const v = new THREE.Vector3(); for (const o of list) { if (!/^concrete_worn/.test(o.material.name)) continue; o.updateWorldMatrix(true, false); const p = o.geometry.attributes.position, ix = o.geometry.index, keep = []; for (let i = 0; i < ix.count; i += 3) { const t = [ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)]; if (!t.every((k) => { v.fromBufferAttribute(p, k).applyMatrix4(o.matrixWorld); return onRib(v.x, -v.z, v.y); })) keep.push(...t); } o.geometry.setIndex(keep); }
+}
+
+// one side wall of the canteen window came out of the bake without light (its patch of the light map is black). The wall across from it
+// is the same wall mirrored, with the same lamps before it: it lends its light
+function lendLight(list) {
+  const v = new THREE.Vector3(), HERE = 33.0, THERE = 24.4; for (const o of list) { const u = o.geometry.attributes.uv1; if (!u || !/^plaster/.test(o.material.name)) continue; o.updateWorldMatrix(true, false); const p = o.geometry.attributes.position, n = o.geometry.attributes.normal, side = (y, s) => { const L = []; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); if (Math.abs(-v.z - y) < .01 && -n.getZ(i) * s > .9 && v.x > 6.2 && v.x < 8.1 && v.y < 3.05) L.push([i, v.x, v.y]); } return L; }, from = side(THERE, 1);
+    for (const [i, x, z] of side(HERE, -1)) { const q = from.find((f) => Math.hypot(f[1] - x, f[2] - z) < .02); if (q) { u.setXY(i, u.getX(q[0]), u.getY(q[0])); u.needsUpdate = true; } } }
+}
+
 const FLOOR = /^(concrete|terrazzo|asphalt|marble|tile|linoleum)/;
 export default {
   id: 'city',
@@ -198,9 +184,9 @@ export default {
     const [set, data, signs, mc, mn, mo, goods] = await Promise.all([loadSet(url('city.glb'), ctx), fetch(url('city.json')).then((r) => r.json()), tex('city_signs.webp', true), tex('city_mural_c.webp', true), tex('city_mural_n.webp'), tex('city_mural_orm.webp'), tex('city_goods.webp', true)]);
     progress(0.6); scene.add(set.root); scene.background = new THREE.Color(0x08080a); clear(set.root, data); clearEntrance(set.root);
     // --- materials made here: printed signs, mural
-    let shade = null, steps = null; const rock = new Map(), groups = { shops: [], street: [], plaza: [], tube: [], hall: [], x: [] }, neon = [], tramParts = [], own = [], loose = [], live = [], vault = [];
-    set.root.traverse((o) => { if (!o.isMesh || !o.visible) return; let nm = ''; for (let u = o; u && u !== set.root; u = u.parent) nm += '|' + (u.userData.name || u.name); const slot = o.material.name; for (const k in groups) if (nm.includes('NC_' + k)) groups[k].push(o); if (nm.includes('NC_tube') && /^basalt/.test(slot)) { vault.push(o); groups.tube = groups.tube.filter((q) => q !== o); return; } if (nm.includes('NC_plaza') && /^basalt/.test(slot)) { o.updateWorldMatrix(true, false); const c = V(data.pool[0], data.pool[1], 0), b = new THREE.Box3().setFromObject(o); if (b.min.distanceTo(c) < 9 && b.max.distanceTo(c) < 9) { const g = breakUp(o.geometry, o.matrixWorld, { mid: c }); o.geometry.dispose(); o.geometry = g; if (!rock.has(o.material)) rock.set(o.material, heapRock(o.material, c)); o.material = rock.get(o.material); console.info('heap', g.index.count / 3); } } if (nm.includes('DYN_tram')) { if (!/^glass/.test(slot)) { tramParts.push(o); return; } tramParts.push(o); }
-      else if (!o.geometry.attributes.uv1 && !/^(glass|paper~|emissive@FFFFFF~e=1.01|emissive@FF5A3A~e=11)/.test(slot)) { loose.push(o); return; }
+    let shade = null, steps = null; const groups = { shops: [], street: [], plaza: [], tube: [], hall: [], x: [] }, neon = [], tramParts = [], own = [], loose = [], live = [], vault = [];
+    set.root.traverse((o) => { if (!o.isMesh || !o.visible) return; let nm = ''; for (let u = o; u && u !== set.root; u = u.parent) nm += '|' + (u.userData.name || u.name); const slot = o.material.name; for (const k in groups) if (nm.includes('NC_' + k)) groups[k].push(o); if (nm.includes('NC_tube') && /^basalt/.test(slot)) { vault.push(o); groups.tube = groups.tube.filter((q) => q !== o); return; } if (nm.includes('NC_plaza') && /^basalt/.test(slot)) { const c = V(data.pool[0], data.pool[1], 0), b = new THREE.Box3().setFromObject(o); if (b.min.distanceTo(c) < 9 && b.max.distanceTo(c) < 9) { vault.push(o); groups.plaza = groups.plaza.filter((q) => q !== o); return; } } if (nm.includes('DYN_tram')) { if (!/^glass/.test(slot)) { tramParts.push(o); return; } tramParts.push(o); }
+      else if (!nm.includes('NC_shade') && !o.geometry.attributes.uv1 && !/^(glass|paper~|emissive@FFFFFF~e=1.01|emissive@FF5A3A~e=11)/.test(slot)) { loose.push(o); return; }
       { const g = o.geometry; if (g.attributes.color_1) { g.setAttribute('color', g.attributes.color_1); g.deleteAttribute('color_1'); } }
       if (o.geometry.attributes.color && !o.material.vertexColors) { o.material.vertexColors = true; o.material.needsUpdate = true; }
       const like = (p) => { const m = new THREE.MeshStandardMaterial(p), s = o.material; m.lightMap = s.lightMap; m.lightMapIntensity = s.lightMapIntensity; m.defines = { ...m.defines, LM_SPEC_OCC: '', LM_FULL: '', LM_SPLIT: '' }; own.push(m); return m; };
@@ -213,7 +199,9 @@ export default {
       if (/^glass/.test(slot)) o.castShadow = false;
       if (/^glass(@|$)/.test(slot)) { o.material = cloneMaterial(o.material); o.material.color.setScalar(0.01); own.push(o.material); }
       if (/^glass_frosted/.test(slot)) { o.material = cloneMaterial(o.material); o.material.color.multiplyScalar(0.3); own.push(o.material); o.receiveShadow = true; /* or the skylight beam shines on it through the rock */ } });
-    { const g = vaultMesh(vault, data.hole), m = vaultMaterial(data.floods, Array.from({ length: 20 }, (_, i) => V(i % 2 ? 20.6 : 15.4, 118 + 9 * (i >> 1), 4.8))), o = new THREE.Mesh(g, m); o.name = 'vault'; o.castShadow = o.receiveShadow = true; own.push(m); vault.forEach((q) => { q.removeFromParent(); q.geometry.dispose(); }); scene.add(o); live.push({ dispose: () => g.dispose() });
+    { await ctx.mats.preload(['basalt', 'soil', 'concrete_worn']); data.floods = onSkin(data.floods); loose.push(floodFaces(data.floods)); const g = vaultMesh(data.hole), m = vaultMaterial(data.floods, POSTS, ctx.mats), o = new THREE.Mesh(g, m); o.name = 'vault'; o.renderOrder = 3; /* last of all solid things: whatever stands in front of it spares its shader */ o.castShadow = o.receiveShadow = true; own.push(m); vault.forEach((q) => { q.removeFromParent(); q.geometry.dispose(); }); scene.add(o); live.push({ dispose: () => g.dispose() }); 
+      // the baked rock went through the paving in places; one level floor under everything takes over for the feet
+      const under = new THREE.Mesh(new THREE.BoxGeometry(100, .3, 270).translate(0, -.45, -120), new THREE.MeshBasicMaterial({ visible: false })); under.updateMatrixWorld(true); set.colliders = [...set.colliders.filter((q) => !vault.includes(q)), under]; cutRibs(groups.tube); lendLight(groups.shops);
       const w = new THREE.Mesh(new THREE.PlaneGeometry(12, 26), new THREE.MeshStandardMaterial({ color: 0x1c1a18, roughness: 1, envMapIntensity: 0, side: THREE.DoubleSide })); w.position.copy(V(33, 164, 12)); w.name = 'far-wall'; w.receiveShadow = true; own.push(w.material); scene.add(w); }   // between two far houses one saw an unlit back and the end of the rock
     set.colliders.length && player.setColliders(set.colliders); const merged = mergeByFinish(loose, ctx, own); merged.forEach((o) => { scene.add(o); if (o.name !== 'merged_glow') groups.x.push(o); }); calm(scene, { wet: 0.16, by: { asphalt: [0.9, 0.4, 0.8, 0.4, 0, 0.8], concrete_floor: [0.42, 0.45, 0.45, 0.12, 0, 0.45, 0], basalt: [0.45, 0.2, 0.5, 0.4, 0, 0.6] } });   // quiet surfaces, see calm.js
     for (const o of rails(scene, own)) { scene.add(o); if (o.name === 'rails') groups.street.push(o); }   // LOOK: worn steel in a dark joint, not a white line. In the group, so that it gets the street's reflections
@@ -223,7 +211,8 @@ export default {
     for (const o of [...groups.shops]) { const g = o.geometry, p = g.attributes.position, ix = g.index, A = [], B = [], w = new THREE.Vector3(); o.updateWorldMatrix(true, false); for (let i = 0; i < ix.count; i += 3) { w.fromBufferAttribute(p, ix.getX(i)).applyMatrix4(o.matrixWorld); (-w.z < 45.05 ? A : B).push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
       const half = (L, k) => { const h = g.clone(); h.setIndex(L); if (L.length) { const c = new THREE.Box3(); for (const i of L) c.expandByPoint(w.fromBufferAttribute(p, i)); h.boundingBox = c; h.boundingSphere = c.getBoundingSphere(new THREE.Sphere()); } const q = k ? new THREE.Mesh(h, o.material) : o; q.geometry = h; if (k) { q.castShadow = o.castShadow; q.receiveShadow = o.receiveShadow; q.name = o.name + '_sq'; o.add(q); } return q; };
       goodsNear.plaza.push(half(B, 1)); goodsNear.street.push(half(A, 0)); g.dispose(); }
-    const windows = makeWindows(data.windows); scene.add(windows); const water = makeWater(data.pool); scene.add(water); { const k = Math.min(1, (ctx.story.flag('ice.given') || 0) / ICE_NEED); jetU.value = k * k * (3 - 2 * k); water.position.y -= 0.30 * (1 - k); }
+    const windows = makeWindows(data.windows); scene.add(windows); const pile = heap(V(data.pool[0], data.pool[1], data.pool[2])), water = makeWater(data.pool, data.inst.jet || [], pile.bed); scene.add(water); { const m = vaultMaterial(data.floods, POSTS, ctx.mats, { c: V(...data.pool.slice(0, 3)), level: waterU.level }), o = new THREE.Mesh(pile.geometry, m); o.name = 'heap'; o.renderOrder = 2; o.castShadow = o.receiveShadow = true; scene.add(o); groups.plaza.push(o); own.push(m); live.push({ dispose: () => { pile.geometry.dispose(); pile.bed.dispose(); } }); }
+    { const k = Math.min(1, (ctx.story.flag('ice.given') || 0) / ICE_NEED); jetU.value = k * k * (3 - 2 * k); water.position.y -= 0.30 * (1 - k); waterU.level.value = water.position.y; }
     // --- daylight through the hole in the roof: one static shadow map; the shaft itself is makeBeam (the post-pass shafts whited out the opening)
     const beamDir = new THREE.Vector3(data.sund[0], 1, -data.sund[1]), sun = new THREE.DirectionalLight(new THREE.Color(1, 0.82, 0.64), 19); sun.target.position.copy(V(-3, 100, 0)); sun.position.copy(sun.target.position).addScaledVector(beamDir.clone().normalize(), 160); sun.castShadow = true;
     const sc = sun.shadow.camera; sc.left = -130; sc.right = 130; sc.bottom = -150; sc.top = 150; sc.near = 1; sc.far = 330; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.05; sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true; scene.add(sun, sun.target);
@@ -233,8 +222,8 @@ export default {
     const tram = new THREE.Group(); tramParts.filter((o) => /^glass/.test(o.material.name)).forEach((o) => tram.attach(o)); mergeByFinish(tramParts.filter((o) => o.parent !== tram), ctx, own).forEach((o) => tram.add(o)); scene.add(tram);
     const tramBox = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.4, 5.3).translate(0, 1.3, 0), new THREE.MeshBasicMaterial()); tramBox.visible = true; tramBox.material.colorWrite = false; tramBox.material.depthWrite = false; tram.add(tramBox);
     const pf = []; let sd = 1; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-    (data.inst.steam || []).forEach((v) => { for (let i = 0; i < 12; i++) pf.push({ p: V(v[0], v[1], v[2]), kind: 0, seed: (i + rnd() * 0.5) / 12 }); });
-    (data.inst.jet || []).forEach((v) => { const p = V(v[0], v[1], v[2] + 0.02), c = V(data.pool[0], data.pool[1], 0), a = Math.atan2(p.z - c.z, p.x - c.x); for (let i = 0; i < 380; i++) pf.push({ p, kind: 1, seed: (i + rnd()) / 380, a }); for (let i = 0; i < 9; i++) pf.push({ p, kind: 3, seed: (i + rnd()) / 9, a, s: 1 + (i % 3 ? 1 : 0) }); });
+    [[-1.4, 9.5], [-.8, 26]].forEach(([x, y]) => { for (let i = 0; i < 14; i++) { const a = i * 2.4, r = .06 + .24 * rnd(); pf.push({ p: V(x + Math.cos(a) * r, y + Math.sin(a) * r, -.09), kind: 0, seed: (i + rnd() * 0.5) / 14 }); } });   // out of the holes of two manhole covers (tools/bl/city.py)
+    (data.inst.jet || []).forEach((v) => { const p = V(v[0], v[1], v[2] + 0.02), c = V(data.pool[0], data.pool[1], 0), a = Math.atan2(p.z - c.z, p.x - c.x); for (let i = 0; i < 420; i++) pf.push({ p, kind: 1, seed: (i + rnd()) / 420, a }); for (let i = 0; i < 70; i++) pf.push({ p, kind: 4, seed: rnd(), a }); for (let i = 0; i < 9; i++) pf.push({ p, kind: 3, seed: (i + rnd()) / 9, a, s: 1 + (i % 3 ? 1 : 0) }); });
     for (let i = 0; i < 700; i++) { const h = rnd() * 16 + 0.2, a = rnd() * 6.28, r = Math.sqrt(rnd()) * 3.6; pf.push({ p: V(...data.patch, 0).addScaledVector(beamDir, h).add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)), kind: 2, seed: rnd(), s: 0.5 + rnd() }); }
     const puffs = makePuffs(pf, V(...data.pool.slice(0, 3))); scene.add(puffs); const beam = makeBeam(data, beamDir), sky = skyGlass(data.hole, data.sund); scene.add(beam, sky);
 
@@ -247,12 +236,12 @@ export default {
     const works = fence([[[-21.93, -42.6], [-21.93, -47.3]], [[-21.93, -76.6], [-21.93, -78.6]], [[-21.93, -93.7], [-21.93, -104]], [[21.93, -56.6], [21.93, -58.95]], [[21.93, -89.3], [21.93, -104]], [[-13.9, -104], [-11.9, -104]], [[11.9, -104], [13.9, -104]]], { mat: ctx.mats.getMat('metal_painted@B8862C~wear=.6'), step: 1.9, post: [0.045, 1.08, 0.045], rails: [[1.05, 0.04], [0.68, 0.03], [0.32, 0.03]] }); scene.add(works.group);
     const finds = await createCityFinds(ctx, scene, set.colliders, tram); player.setColliders([...set.colliders, ...(interiors?.colliders || []), ...works.colliders, ...finds.colliders]); let safe = null;
     player.addDynamic(tramBox); progress(0.8);
-    const props = await dress(ctx, scene, data); live.push(props); { const c = contactMap(engine, scene, { roots: [scene], y: 0, min: [-22, -95], max: [22, 6], res: 0.025, top: 1.4, cut: 0.25, low: 0.15, skip: (o) => { for (let u = o; u; u = u.parent) if (u === tram) return true; return o.isInstancedMesh; } }); useContact(scene, c, { own: true, only: (m) => FLOOR.test(m.name) && m.userData.calm }); live.push(c); }   // fine shade where things stand
+    const props = await dress(ctx, scene, data); live.push(props); { const c = contactMap(engine, scene, { roots: [scene], y: 0, min: [-22, -95], max: [22, 12.1], res: 0.025, top: 1.4, cut: 0.25, low: 0.15, skip: (o) => { for (let u = o; u; u = u.parent) if (u === tram) return true; return o.isInstancedMesh; } }); useContact(scene, c, { own: true, only: (m) => FLOOR.test(m.name) && m.userData.calm }); live.push(c); }   // fine shade where things stand
     soffit(groups.street); if (interiors) { liftLinings(interiors.rooms); live.push(steps = await sills(ctx, scene, interiors.rooms)); }
     // --- reflection probes
     engine.look = { ...engine.look, fog: look.fog }; scene.fog = new THREE.FogExp2(0xffffff, 0.0001); const hideP = [tram, puffs, water, beam], cap = (pos, min, max, size = 256) => engine.captureProbe(scene, { pos: V(...pos).toArray(), min: [min[0], min[2], -max[1]], max: [max[0], max[2], -min[1]], size, hide: hideP });
     neon.forEach((m) => { m.emissiveIntensity = 1.5; }); const pS = await cap([0, 24, 2.0], [-6, 0, 0], [6, 47, 13]), pP = await cap([-9, 60.5, 2.0], [-22, 45, 0], [22, 95, 24]), pH = await cap([0, -6, 2.0], [-7, -12, 0], [7, 0, 6.6], 128), probes = [pS, pP, pH];
-    finds.light(pS, pP); groups.street.forEach((o) => applyProbe(o, pS)); groups.shops.forEach((o) => applyProbe(o, { id: 's' + pS.id, texture: pS.texture, box: null }, 0.7)); groups.plaza.forEach((o) => applyProbe(o, pP)); groups.hall.forEach((o) => applyProbe(o, pH)); groups.tube.forEach((o) => applyProbe(o, pP, 0.8)); { const pX = { id: 'x' + pP.id, texture: pP.texture, box: null }; groups.x.forEach((o) => applyProbe(o, pX, 0.35)); } applyProbe(tram, pS); applyProbe(works.group, pP, 0.3); applyProbe(water, await cap([-5.6, 66, 1.2], [-22, 45, 0.27], [22, 95, 24]));
+    finds.light(pS, pP); groups.street.forEach((o) => applyProbe(o, pS)); groups.shops.forEach((o) => applyProbe(o, { id: 's' + pS.id, texture: pS.texture, box: null }, 0.7)); groups.plaza.forEach((o) => applyProbe(o, pP)); groups.hall.forEach((o) => applyProbe(o, pH)); groups.tube.forEach((o) => applyProbe(o, pP, 0.8)); { const pX = { id: 'x' + pP.id, texture: pP.texture, box: null }; groups.x.forEach((o) => applyProbe(o, pX, 0.35)); } groups.hall.push(...props.hall); applyProbe(tram, pS); applyProbe(works.group, pP, 0.3); applyProbe(water, await cap([-5.6, 66, 1.2], [-22, 45, 0.27], [22, 95, 24]));
     props.light(pS, pP, pH);
     windows.material.envMap = pP.texture; windows.material.envMapIntensity = 0.8;
 
@@ -297,8 +286,10 @@ export default {
     // indoors only what shows through the room's own door and windows is drawn of the city (its sun shadow was drawn at the start and stays)
     const B1 = new THREE.Box3(), P1 = new THREE.Vector3(), S1 = new THREE.Vector3(1.8, 2.2, 1.8), was = new THREE.Vector3(1e6, 0, 0); let still = null, wasIn;
     const outThere = (here) => { if (!here && !wasIn) return; if (here === wasIn && was.distanceToSquared(cam.position) < .0004) return; was.copy(cam.position); wasIn = here;
-      if (!still) { still = []; const skip = new Set([...goodsNear.street, ...goodsNear.plaza, ...groups.hall, ...folk.map((p) => p.root), tram, ...Object.values(interiors.rooms).map((r) => r.group)]), walk = (o) => { if (skip.has(o)) return; if (o.isMesh && !o.isSkinnedMesh && /^(NC_|merged_|metal_|decal|sill|birches|cart$)/.test(o.name)) still.push([o, o.layers.mask, new THREE.Box3().setFromObject(o)]); o.children.forEach(walk); }; scene.children.forEach(walk); }
-      for (const [o, mask, box] of still) o.layers.mask = !here || peep(null, cam.position, here, box) ? mask : 0; };
+      if (!still) { still = []; const skip = new Set([...goodsNear.street, ...goodsNear.plaza, ...groups.hall, ...folk.map((p) => p.root), tram, ...Object.values(interiors.rooms).map((r) => r.group)]), walk = (o) => { if (skip.has(o)) return; if (o.isMesh && !o.isSkinnedMesh && /^(NC_|merged_|metal_|decal|sill|birches|cart$|vault$|heap$|floods$|washing$|archive_piers$)/.test(o.name)) still.push([o, o.layers.mask, new THREE.Box3().setFromObject(o)]); o.children.forEach(walk); }; scene.children.forEach(walk); }
+      // more than a step behind the window or the door of the bar one sees the houses across the street and nothing over them or past their ends: not the vault, not the square
+      let shut = false; if (here === 'bar') { const d = -6 - cam.position.x, y = -cam.position.z, k = (12 + d) / d; shut = d > 1.6 && y + (28.9 - y) * k < 45 && y + (22.8 - y) * k > .4; }
+      for (const [o, mask, box] of still) o.layers.mask = !here || (peep(null, cam.position, here, box) && !(shut && (o.name === 'vault' || box.max.z < -45.4))) ? mask : 0; };
     const cull = () => { const x = cam.position.x, y = -cam.position.z; goodsNear.street.forEach((o) => o.layers.set(y < 62 ? 0 : 9)); goodsNear.plaza.forEach((o) => o.layers.set(y > 28 ? 0 : 9)); for (const id in OPENINGS) { const r = interiors?.rooms?.[id]; if (!r) continue; if (r?.group.visible && !within([r.box.min.x - 1, r.box.max.x + 1, -r.box.max.z - 1, -r.box.min.z + 1], x, y) && !roomSeen(id, x, y)) r.group.visible = false; cards[id].visible = !r.group.visible; }
       { const deep = x < -6.6 && y > 20 && y < 37 && y + (2 - y) * (-6 - x) / (4.7 - x) < 22.3; if (deep !== hallOff) { hallOff = deep; groups.hall.forEach((o) => o.traverse((q) => { if (deep) { q.userData.mask0 = q.layers.mask; q.layers.mask = 0; } else if (q.userData.mask0 !== undefined) q.layers.mask = q.userData.mask0; })); } }   // LOOK: from deep in the bar no line of sight through its door or windows reaches the gate hall
       const indoors = interiors?.inside?.(cam.position)?.id; outThere(indoors); steps?.near(cam.position); folk.forEach((p) => { const q = p.root.position; p.blob.layers.mask = q.distanceToSquared(cam.position) < 576 ? 1 : 0; /* a shade a few points high */ if (p.kit === undefined) p.kit = p.meshes.find((m) => m.userData.part === 'tools') || null; if (p.kit) p.kit.layers.mask = q.distanceToSquared(cam.position) < 1600 ? 1 : 0; p.root.visible = indoors ? peep(null, cam.position, indoors, B1.setFromCenterAndSize(P1.set(q.x, q.y + 1, q.z), S1)) : clearLine(x, y, q.x - 0.4, -q.z) || clearLine(x, y, q.x + 0.4, -q.z); }); };

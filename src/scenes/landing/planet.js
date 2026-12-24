@@ -13,7 +13,7 @@ vec3 marsSky(vec3 d) {
   vec3 c = mix(hor, zen, 1. - exp(-up * mix(2.6, 4.2, uLow))); c *= mix(1., .80 + .28 * mu, .55); float a = acos(clamp(mu, -1., 1.));
   c += mix(vec3(.62, .50, .39), vec3(.34, .33, .34), uLow) * exp(-a * 3.6) * .85; vec3 blue = mix(vec3(.66, .74, .86), vec3(.34, .60, 1.0), uLow); float core = exp(-a * mix(8.5, 5.4, uLow));
   c = mix(c, blue * mix(2.1, .95, uLow), clamp(core * mix(.75, .95, uLow), 0., 1.)); c += blue * exp(-a * 40.) * mix(5., 2.4, uLow);
-  vec2 q = d.xz / (up + .16); float cl = sn(vec3(q * vec2(1.1, 3.2), 1.)) * .55 + sn(vec3(q * vec2(2.7, 8.), 4.)) * .3 + sn(vec3(q * vec2(6., 19.), 9.)) * .15; return c * (1. + (cl - .5) * .10 * smoothstep(.03, .3, y)); }
+  vec2 q = d.xz / (up + .16); float cl = sn(vec3(q * vec2(1.1, 3.2), 1.)) * .55 + sn(vec3(q * vec2(2.7, 8.), 4.)) * .3 + sn(vec3(q * vec2(6., 19.), 9.)) * .15; return c * (1. + (cl - .5) * .05 * smoothstep(.03, .3, y)); }
 float mass(float x, float c){ c = max(c, 0.); float a = 1.2533 * sqrt(x); return a / ((a - 1.) * c + 1.); } // air along a slant, for a round planet
 vec4 h4(vec2 p){ vec4 q = fract(p.xyxy * vec4(.1031, .1030, .0973, .1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
 vec3 nz(vec2 p, float f, float px){ return textureLod(tN, p * f, max(log2(px * f * 512.), 0.)).rgb; }
@@ -38,10 +38,10 @@ vec3 land(vec2 g, float px, vec3 n) { // g: km east and south of the field
   float w0 = nr(p, 1. / 43., px).b, w1 = nr(p, 1. / 9.7, px).r, w2 = nr(p, 1. / 1.9, px).g, w3 = nr(p, 1. / .31, px).r, rough = .35 + 1.1 * smoothstep(.42, .7, n1); vec2 q = vec2(0.);
   q += vec2(nr(p + e * 1.3, 1. / 43., px).b - w0, nr(p + e.yx * 1.3, 1. / 43., px).b - w0) * .75 + vec2(nr(p + e * .30, 1. / 9.7, px).r - w1, nr(p + e.yx * .30, 1. / 9.7, px).r - w1) * .42 + vec2(nr(p + e * .06, 1. / 1.9, px).g - w2, nr(p + e.yx * .06, 1. / 1.9, px).g - w2) * .30 + vec2(nr(p + e * .01, 1. / .31, px).r - w3, nr(p + e.yx * .01, 1. / .31, px).r - w3) * .35; slope += q * rough;
   slope *= min(1., 1.1 / max(length(slope), .01)); vec3 N = normalize(n - vec3(slope.x, 0., slope.y)); float mu = dot(n, uSun), nl = max(dot(N, uSun), 0.) * smoothstep(-.02, .06, mu); return alb * (uE * nl + uAmb * (.55 + .45 * N.y)); }
-// thin high ice cloud, fourteen kilometres up, combed out by the wind. It has its place over the ground: a camera that follows a falling ship sees it slide past behind her
-float ice(vec3 d) { if (d.y < .02 || uH > 13.) return 0.; float t = (14. - uH) / (d.y + .02), px = t * uPx; vec2 g = uAt + d.xz * t, w = mat2(.86, .5, -.5, .86) * g; w.y += 1.6 * sin(w.x * .23 + 1.) + .5 * sin(w.x * .71); vec2 s = w * vec2(.20, 1.); px *= 1.5;
-  float sheet = .30 + .70 * smoothstep(.40, .62, nz(g, 1. / 74., max(px, 1.6)).g * .6 + nz(g + 40., 1. / 19., max(px, .6)).r * .4), f = nz(s, 1. / 13., px).r * .34 + nz(s + 3.7, 1. / 3.9, px).g * .28 + nz(s * vec2(1.6, 1.) + 9.1, 1. / 1.15, px).r * .22 + nz(s * vec2(2.2, 1.), 1. / .31, px).b * .16;
-  return sheet * smoothstep(.34, .74, f) * smoothstep(.03, .22, d.y); }
+// thin high ice cloud, fourteen kilometres up: most of the sky is even with dust, here and there lie a few soft streaks without an edge. They have their place over the ground: a camera that follows a falling ship sees them slide past behind her
+float ice(vec3 d) { if (d.y < .02 || uH > 13.) return 0.; float t = (14. - uH) / (d.y + .02), px = t * uPx; vec2 g = uAt + d.xz * t, w = mat2(.86, .5, -.5, .86) * g; w.y += 1.1 * sin(w.x * .13 + 1.); vec2 s = w * vec2(.16, 1.); px *= 1.5;
+  float sheet = smoothstep(.46, .66, nz(g, 1. / 97., max(px, 3.)).g * .65 + nz(g + 40., 1. / 31., max(px, 1.5)).r * .35), f = nz(s, 1. / 21., max(px, .5)).r * .50 + nz(s + 3.7, 1. / 7.9, max(px, .25)).g * .34 + nz(s * vec2(1.6, 1.) + 9.1, 1. / 2.6, max(px, .10)).r * .16;
+  return sheet * smoothstep(.40, .80, f) * smoothstep(.05, .35, d.y) * .55; }
 void main(){ vec3 d = normalize(vD); float b = -d.y * (R + uH), c = uH * (2. * R + uH), disc = b * b - c; vec3 L; float dip = sqrt(max(c, 0.)) / (R + uH); vec2 hd = d.xz / max(length(d.xz), 1e-5);
   float thin = exp(-uH / HS);
   if (b > 0. && disc > 0.) { float t = c / (b + sqrt(disc)), cx = length(d.xz) * t, phi = atan(cx, R + uH + d.y * t); vec2 g = uAt + hd * phi * R; vec3 n = vec3(sin(phi) * hd.x, cos(phi), sin(phi) * hd.y); float ct = max(-dot(d, n), .004), px = t * uPx;

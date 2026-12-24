@@ -11,3 +11,15 @@ export function createGhosts(zGlass) {
   m.onBeforeCompile = () => {}; const o = new THREE.InstancedMesh(new THREE.SphereGeometry(.19, 16, 12), m, P.length), M = new THREE.Matrix4(); P.forEach((p, i) => o.setMatrixAt(i, M.makeTranslation(...p))); o.frustumCulled = false; o.renderOrder = 4; o.userData.noProbe = true; const g = new THREE.Group(); g.add(o);
   return { object3D: g, dispose() { o.geometry.dispose(); m.dispose(); } };
 }
+
+// The waxed floor of the hall. Its probe is taken with the lamps out, because a picture taken from one point puts a lamp six metres up in the wrong place for everybody else, and the white blotch slides along with whoever walks. Instead
+// every globe has its true mirror image, as wide as the wax blurs it and in line with the lamp above. The two point lights that stand for the lamps elsewhere are left out here.
+export function waxed(root, probe) {
+  const done = new Set(), C = [[-13.5, 8], [-4.5, 8], [4.5, 8], [13.5, 8], [-13.5, 14], [-4.5, 14], [4.5, 14], [13.5, 14]], B = [[0, 0, 0], [.42, .1, .55], [-.32, .3, .95], [-.1, -.42, 1.4]], v = (a) => `vec3(${a.map((x) => x.toFixed(2)).join(', ')})`;
+  root.traverse((o) => { const m = o.isMesh && o.material; if (!m || done.has(m) || !/^(terrazzo|marble)/.test(m.name) || !m.envMap) return; done.add(m); m.envMap = probe.texture; m.defines = { ...m.defines, LAMP_R: '1e3' }; const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = function (s, r) { prev.call(this, s, r); s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 gw = cameraPosition + inverseTransformDirection(-geometryViewDir, viewMatrix) * length(vViewPosition), Nw = inverseTransformDirection(geometryNormal, viewMatrix), Vw = normalize(cameraPosition - gw); float nv = max(dot(Nw, Vw), .02), a0 = max(material.roughness * material.roughness, .003); if (Nw.y > .5) {
+        vec3 cl[8]; ${C.map(([x, y], i) => `cl[${i}] = ${v([x, 6.4, -y])};`).join(' ')} vec3 bl[4]; ${B.map(([x, y, z], i) => `bl[${i}] = ${v([x, z, -y])};`).join(' ')} vec3 Rw = reflect(-Vw, Nw); float sum = 0.;
+        for (int i = 0; i < 8; i++) { vec3 L0 = cl[i] + vec3(0., .7, 0.) - gw; float near_ = dot(normalize(L0), Rw); if (near_ < .55) continue; for (int j = 0; j < 4; j++) { vec3 L = cl[i] + bl[j] - gw; float d2 = dot(L, L), a = min(a0 + .095 / sqrt(d2), 1.), a2 = a * a; L *= inversesqrt(d2); vec3 H = normalize(L + Vw); float nh = max(dot(Nw, H), 0.), nl = max(dot(Nw, L), 0.), q = nh * nh * (a2 - 1.) + 1., k = a * .5; sum += a0 * a0 / (3.1416 * q * q) / (4. * (nl * (1. - k) + k) * (nv * (1. - k) + k)) * nl * (.04 + .96 * pow(1. - max(dot(H, Vw), 0.), 5.)) * .1134 / d2; } }
+        reflectedLight.directSpecular += vec3(1., .82, .60) * 7. * sum; } }`); }; m.customProgramCacheKey = () => key + '-waxed'; m.needsUpdate = true; });
+}

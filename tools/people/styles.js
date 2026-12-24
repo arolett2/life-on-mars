@@ -35,7 +35,10 @@ export const STYLES = {
   citizen_07: { G: 2200, K: 10, lower: [0.6, 0.81], len: L(0.20), hem: 1, over: 0.016, force: BACK, minL: 0.022, ...layered(), dir: bob({ A: v(-0.03, 0.195, 0.07), B: v(-0.015, 0.205, -0.04), sweep: v(1.0, 0, 0.0) }), jit: 0.09, draw: { hairs: 16000, w: 0.17, r: [2.8, 1.0], layer: 1.0, frizz: 0.35, wave: 1.0, fly: 0.04, shrink: 5, under: 0.45, spec: 1 } },
   citizen_01: up(v(0.008, 0.045, -0.105), v(0, -0.35, 1), 0.034, { lower: [0.5, 0.7], tie: (r, g, b) => g > r * 1.1 }),
   citizen_03: up(v(0.0, 0.195, -0.105), v(0, 0.7, -0.7), 0.036, { lower: [0.62, 0.64], even: 0.85, force: (p) => (p.z < 0 ? 0.9 * ss(-0.012, 0.03, p.y) : 0) }),
-  citizen_05: up(v(0.0, 0.11, -0.13), v(0, 0.15, -1), 0.062, { lower: [0.36, 0.67], tie: (r, g, b) => r > b * 2.4 && r > 120, curly: 1 }),
+  citizen_05: up(v(0.0, 0.11, -0.13), v(0, 0.15, -1), 0.062, { lower: [0.36, 0.67], tie: (r, g, b) => r > b * 2.4 && r > 120, curly: 1, jit: 0.13,
+    // a thick rope of hair laid round in a coil, not a ball: the hairs of one turn lie higher in its middle; over the skull they lie in strands
+    height: (t, h, r) => { const p = r.p, c = v(0.0, 0.11, -0.13), a = v(0, 0.15, -1).normalize(), e = v().copy(p).sub(c), al = e.dot(a), rho = e.addScaledVector(a, -al).length(), th = Math.atan2(e.x, e.y); if (r.low) { const w = 0.5 + 0.5 * Math.sin((rho * 0.8 - al * 0.8) / 0.0165 * 6.283 + th); return 0.0008 + 0.0068 * Math.pow(w, 0.6) + 0.0010 * Math.sin(t * 9 + p.x * 400); } return 0.0006 + (0.0012 + 0.0016 * Math.pow(0.5 + 0.5 * Math.sin(th * 26 + 2 * Math.sin(th * 7)), 2)) * Math.sin(Math.min(1, t * 1.3) * 3.1); },
+    draw: { hairs: 24000, w: 0.16, frizz: 1.1, wave: 1.5, fly: 0.12, layer: 1.1 } }),
 };
 // hair combed back into a knot: over the skull towards the knot, round and round on the knot itself
 function up(C, axis, R, o = {}) { axis.normalize(); const e = v(), f = v(); return { G: 2200, K: 9, len: (r) => (r.low ? 0.055 : 0.075), h0: L(-0.0002), height: (t, h, r) => (r.low ? 0.0012 * Math.sin(t * 9 + r.p.x * 400) + 0.0008 : 0.0006 + 0.0012 * Math.sin(Math.min(1, t * 1.3) * 3.1)), lift: L(0), jit: 0.05, stiff: 0.45, ...o,

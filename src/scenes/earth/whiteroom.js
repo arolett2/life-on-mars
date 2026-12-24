@@ -5,7 +5,13 @@ import { loadSet } from '../../core/set.js';
 import { applyProbe } from '../../core/shading.js';
 import { mergeTints } from './merge.js';
 import { trim } from './trim.js';
-import { whitePaint } from './surfaces.js';
+import { patched, whitePaint } from './surfaces.js';
+// coated cloth: a coarse weave, a double seam along every fold, creases that run from fold to fold, grey in the valleys and where hands and suits go past
+const BOOT = `{ float w = max(abs(vLwp.z + 190.), vLwp.y - 79.53), px = max(length(dFdx(vLwp)), length(dFdy(vLwp))), near = 1. - smoothstep(.0012, .006, px), run = abs(vLwp.z + 190.) > vLwp.y - 79.53 ? vLwp.y : vLwp.z; vec4 d4 = abs(w - vec4(.92, .85, .77, .70)); float d = min(min(d4.x, d4.y), min(d4.z, d4.w)), valley = smoothstep(-4.56, -4.44, vLwp.x);
+  float cr = texture2D(tG, vec2(run * .9, w * .45), 3.5).r, c2 = texture2D(tG, vec2(run * .9 + .012, w * .45), 3.5).r, big = texture2D(tG, vec2(run * .31 + .2, w * .6)).g; vec2 t = vec2(run, w) * 330.; float wv = sin(t.x) * sin(t.y);
+  float seam = smoothstep(.0035, .0015, abs(d - .012)) * step(.38, fract(run * 95.)) * near; vec3 along = abs(vLwp.z + 190.) > vLwp.y - 79.53 ? vec3(0., 1., 0.) : vec3(0., 0., 1.);
+  alb = vec3(.47, .475, .46) * (.94 + .10 * cr) * (1. + .10 * wv * near); alb *= mix(vec3(1.), vec3(.62, .60, .56), valley * .75); alb *= mix(vec3(1.), vec3(.74, .70, .64), smoothstep(.50, .72, big) * .55 + .35 * smoothstep(78.35, 78., vLwp.y)); alb = mix(alb, vec3(.72, .71, .66), seam * .8); alb *= 1. - .22 * smoothstep(.007, .0, abs(d - .012)) * near;
+  nrm = normalize(Ng + (viewMatrix * vec4(along * clamp((cr - c2) * 1.1, -.06, .06), 0.)).xyz); ro = .62 + .2 * big; me = 0.; }`;
 const V = (x, y, z) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, ease = (k) => k * k * k * (k * (6 * k - 15) + 10), DEG = Math.PI / 180;
 export const LOCK = { pos: [-3.05, 78, -190], yaw: Math.PI / 2 };
 
@@ -21,8 +27,8 @@ export function createWhiteRoom(ctx, set, { pApron }) {
   const wheel = pivot('DYN_hatchwheel', 'hatch_wheel'), hatch = pivot('DYN_hatch', 'hatch_hinge'); hatch.attach(wheel); const lockWheel = pivot('DYN_lockwheel', 'lock_wheel'), leaf = [pivot('DYN_wr_doorS', 'wr_doorS'), pivot('DYN_wr_doorN', 'wr_doorN')];
   const swung = whitePaint(root, [hatch]);
   // between the end of the room and the hull hangs a boot of cloth in two folds: without it one looked past the open hatch at the dark outside of the ship
-  const boot = (() => { const rings = [[1.00, 77.96, 80.50, -4.60], [.92, 77.97, 80.43, -4.47], [.85, 77.975, 80.37, -4.57], [.77, 77.98, 80.31, -4.43], [.70, 77.985, 80.25, -4.51], [.605, 77.99, 80.17, -4.335]], P = [], q = ([w, lo, hi, x]) => [[x, lo, -190 - w], [x, hi, -190 - w], [x, hi, -190 + w], [x, lo, -190 + w]]; for (let i = 0; i + 1 < rings.length; i++) { const a = q(rings[i]), b = q(rings[i + 1]); for (let k = 0; k < 3; k++) P.push(...a[k], ...b[k], ...a[k + 1], ...a[k + 1], ...b[k], ...b[k + 1]); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.computeVertexNormals(); const o = new THREE.Mesh(g, ctx.mats.getMat('fabric@a3a6a5')); o.material = o.material.clone(); o.material.side = THREE.DoubleSide; o.receiveShadow = true; o.userData.noCollide = true; root.add(o); return o; })();
+  const boot = (() => { const rings = [[1.00, 77.96, 80.50, -4.60], [.92, 77.97, 80.43, -4.47], [.85, 77.975, 80.37, -4.57], [.77, 77.98, 80.31, -4.43], [.70, 77.985, 80.25, -4.51], [.605, 77.99, 80.17, -4.335], [.597, 77.985, 80.062, -4.283]], P = [], q = ([w, lo, hi, x]) => [[x, lo, -190 - w], [x, hi, -190 - w], [x, hi, -190 + w], [x, lo, -190 + w]]; for (let i = 0; i + 1 < rings.length; i++) { const a = q(rings[i]), b = q(rings[i + 1]); for (let k = 0; k < 3; k++) P.push(...a[k], ...b[k], ...a[k + 1], ...a[k + 1], ...b[k], ...b[k + 1]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.computeVertexNormals(); const o = new THREE.Mesh(g, patched(ctx.mats.getMat('fabric@a3a6a5'), 'boot', '', {}, BOOT)); o.material.side = THREE.DoubleSide; o.receiveShadow = true; o.userData.noCollide = true; root.add(o); return o; })();
   const cols = [], blind = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, visible: false }), solid = (par, size, pos) => { const m = new THREE.Mesh(new THREE.BoxGeometry(...size), blind); m.position.set(...pos); m.castShadow = m.receiveShadow = false; par.add(m); cols.push(m); return m; };
   const hatchCol = solid(hatch, [0.1, 2.0, 1.14], [0, 1.01, -0.6]); void hatchCol; const leafCol = leaf.map((g, i) => solid(g, [0.05, 2.0, 0.62], [0, 1.05, (i ? 1 : -1) * 0.32]));
   // small things written on walls

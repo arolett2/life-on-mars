@@ -1,43 +1,31 @@
-// Broken lava rock. Basalt breaks along joints into flat-faced blocks; soft noise bumps make it look like crumpled leather. Here every face is a flat plane with its own tilt, faces meet
-// in cracks, and the face that lies deeper is dark along the edge. The baked light knows nothing of this, so it is re-aimed face by face at the lamp that rakes the rock.
+// Broken rock as solid blocks. Basalt breaks along joints into flat-faced lumps with worn edges: a ball cut by a dozen planes, the edges taken off. The heap in the fountain is piled up
+// from such blocks, no longer one noisy skin, and the same blocks lie at the foot of the vault (city_vault.js).
 import * as THREE from 'three';
-import { cloneMaterial } from '../core/shading.js';
-
-const GL = `
-float rh(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float rn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(rh(i), rh(i + vec2(1, 0)), f.x), mix(rh(i + vec2(0, 1)), rh(i + vec2(1, 1)), f.x), f.y); }
-// the block a point belongs to: its number, how much deeper its neighbour's face lies, distance to the joint
-vec4 slab(vec2 q, float sd) { vec2 i = floor(q), f = fract(q), ia = vec2(0.), ib = vec2(0.); float a = 9., b = 9.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = vec2(float(x), float(y)), k = i + c + sd, o = c + .12 + .76 * vec2(rh(k), rh(k + 57.)) - f; float d = dot(o, o); if (d < a) { b = a; ib = ia; a = d; ia = k; } else if (d < b) { b = d; ib = k; } } return vec4(ia, rh(ia + 11.) - rh(ib + 11.), sqrt(b) - sqrt(a)); }
-float rockGain = 1.; vec3 heapE = vec3(0.);`;
-// q: place on the rock in metres (GLSL, from vLwp), sizes: three block sizes in metres, light: GLSL that sets `vec3 Lw`, direction to the lamp in the world
-function broken(src, key, { q, sizes, tilt = [1.15, .8, .45], light, uniforms = {}, head = '', tone, toneK = .35 }) {
-  const m = cloneMaterial(src), base = m.onBeforeCompile; m.customProgramCacheKey = () => key; const s = sizes.map((x) => (1 / x).toFixed(4));
-  m.onBeforeCompile = function (sh, r) {
-    base.call(this, sh, r); Object.assign(sh.uniforms, uniforms);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${head}${GL}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      { vec2 q = ${q}; q += ${sizes[0] > 2 ? '1.5 * vec2(rn(q * .23), rn(q * .23 + 9.)) + ' : ''}.22 * vec2(rn(q * 1.3), rn(q * 1.3 + 9.)) + .06 * vec2(rn(q * 5.), rn(q * 5. + 5.)); float open = smoothstep(.38, .72, rn(q * ${(2.2 / sizes[1]).toFixed(2)} + 31.)); vec3 gN = normalize(nonPerturbedNormal), tl = vec3(0.); float px = length(fwidth(vLwp)), dark = 1., tone = 0.;
-        ${s.map((k, i) => `{ float fd = 1. - smoothstep(.10, .38, px * ${k}); if (fd > .01) { vec4 b = slab(q * vec2(1., ${[.62, .8, 1][i]}) * ${k}, ${(i * 17 + 3).toFixed(1)}); vec3 r = vec3(rh(b.xy + 1.), rh(b.xy + 2.), rh(b.xy + 3.)) - .5; tl += r * ${tilt[i].toFixed(2)} * fd; tone += (rh(b.xy + 4.) - .5) * ${[.20, .16, .10][i] * toneK} * fd; float dp = clamp(-b.z, 0., 1.), joint = 1. - smoothstep(.0, .05 + px * ${k}, b.w); dark *= (1. - fd * joint * ${[.55, .5, .12][i]} * (.12 + dp) * open) * (1. - fd * dp * ${[.6, .55, .3][i]} * (1. - smoothstep(0., .30, b.w))); } }`).join('\n        ')}
-        tl = (viewMatrix * vec4(tl, 0.)).xyz; tl -= gN * dot(tl, gN); normal = normalize(mix(gN, normal, .55) + tl * 2.1);
-        vec3 Lw; ${light} vec3 L = normalize((viewMatrix * vec4(Lw, 0.)).xyz); float g0 = max(dot(gN, L), 0.), g1 = dot(normal, L); rockGain = clamp((max(g1, 0.) + .16) / (g0 + .16), .18, 2.2) * mix(1., dark, .6);
-        heapE = vec3(1., .84, .66) * (.34 + .9 * g0) * (.35 + .65 * smoothstep(.45, 1.9, vLwp.y)); ${tone} diffuseColor.rgb *= (1. + tone) * dark; }`)
-      .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('irradiance += lightMapIrradiance;', 'irradiance += mix(lightMapIrradiance, vec3(.62, .53, .43) * dot(lightMapIrradiance, vec3(.05)) + heapE, .92) * rockGain;'))
-      .replace(/getDirectionalLightInfo\( directionalLight, directLight \);/, '$& directLight.color *= smoothstep(0., .2, dot(normalize(nonPerturbedNormal), directLight.direction));'); /* a tilted face must not catch the sun through the rock behind it */ };
-  return m;
+const { min, max, hypot, cos, sin, floor } = Math, clamp = (v, a, b) => min(b, max(a, v)), balls = new Map();
+function ball(detail) {
+  if (balls.has(detail)) return balls.get(detail); const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, key = new Map(), pts = [], ix = [];
+  for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(3)).join(); if (!key.has(k)) { key.set(k, pts.length); pts.push([p.getX(i), p.getY(i), p.getZ(i)]); } ix.push(key.get(k)); }
+  g.dispose(); const b = { pts, ix }; balls.set(detail, b); return b;
 }
-// the heap in the fountain, c: its middle. Wet, so darker and with a sheen low down
-export const heapRock = (src, c) => broken(src, 'city-heap', { q: `vec2(atan(vLwp.z - (${c.z.toFixed(2)}), vLwp.x - (${c.x.toFixed(2)})) * 3.4, vLwp.y * 1.3 - length(vLwp.xz - vec2(${c.x.toFixed(2)}, ${c.z.toFixed(2)})) * .8)`, sizes: [1.3, .5, .17], tilt: [.45, .6, .5],
-  light: `{ vec2 o = vLwp.xz - vec2(${c.x.toFixed(2)}, ${c.z.toFixed(2)}); o /= max(length(o), .01); Lw = normalize(vec3(o.x * .75 + .3, .8, o.y * .75)); }`, tone: `{ float wetR = 1. - smoothstep(.55, 1.0, vLwp.y + rn(q * 3.) * .35); diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.34))), diffuseColor.rgb, .30) * mix(1.15, .55, wetR); roughnessFactor = mix(roughnessFactor, .28, wetR * .8); }` });
-
-// blocks pushed out of a smooth heap: every triangle cut in 4^n, every corner moved to the face of the block it belongs to
-export function breakUp(geo, matrix, { size = 1.05, push = .36, rounds = 2, mid }) {
-  let g = geo; const names = Object.keys(geo.attributes); let A = {}, I = Array.from(geo.index.array); for (const n of names) { const a = geo.attributes[n]; A[n] = { s: a.itemSize, v: [] }; for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) A[n].v.push(a.getComponent(i, k)); }
-  for (let r = 0; r < rounds; r++) { const E = new Map(), J = []; const half = (a, b) => { const key = a < b ? a * 1e6 + b : b * 1e6 + a; let m = E.get(key); if (m === undefined) { m = A.position.v.length / 3; for (const n of names) { const { s, v } = A[n]; for (let k = 0; k < s; k++) v.push((v[a * s + k] + v[b * s + k]) / 2); } E.set(key, m); } return m; }; for (let i = 0; i < I.length; i += 3) { const [a, b, c] = [I[i], I[i + 1], I[i + 2]], x = half(a, b), y = half(b, c), z = half(c, a); J.push(a, x, z, x, b, y, z, y, c, x, y, z); } I = J; }
-  const h = (x, y, z, s) => { const t = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + s * 53.3) * 43758.5453; return t - Math.floor(t); }, p = new THREE.Vector3(), n = new THREE.Vector3(), inv = matrix.clone().invert(), V = A.position.v, W = [];
-  const face = (q, S) => { const i = [q.x / S, q.y / S * 1.2, q.z / S], f = i.map(Math.floor); let best = 9, C = null; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const u = [f[0] + a, f[1] + b, f[2] + c], o = [0, 1, 2].map((k) => u[k] + .15 + .7 * h(...u, k) - i[k]), d = o[0] ** 2 + o[1] ** 2 + o[2] ** 2; if (d < best) { best = d; C = [u, o]; } } const [u, o] = C; return (h(...u, 7) - .45) + [0, 1, 2].reduce((s, k) => s - o[k] * (h(...u, 8 + k) - .5) * 1.5, 0); };
-  for (let i = 0; i < V.length; i += 3) { p.set(V[i], V[i + 1], V[i + 2]).applyMatrix4(matrix); n.copy(p).sub(mid); n.y = Math.max(n.y, 0) * 1.4 + .5; n.normalize(); const d = (face(p, size) + .38 * face(p, size * .42)) * push; p.addScaledVector(n, d); p.applyMatrix4(inv); V[i] = p.x; V[i + 1] = p.y; V[i + 2] = p.z; W.push(p.x, p.y, p.z); }
-  g = new THREE.BufferGeometry(); for (const k of names) g.setAttribute(k, new THREE.Float32BufferAttribute(A[k].v, A[k].s)); g.setIndex(I);
-  // smooth normals over equal places, so that the seams of the light map do not show
-  const N = new Map(), key = (i) => `${Math.round(V[i * 3] * 2e3)},${Math.round(V[i * 3 + 1] * 2e3)},${Math.round(V[i * 3 + 2] * 2e3)}`, K = Array.from({ length: V.length / 3 }, (_, i) => key(i)), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); for (let i = 0; i < I.length; i += 3) { a.fromArray(V, I[i] * 3); b.fromArray(V, I[i + 1] * 3).sub(a); c.fromArray(V, I[i + 2] * 3).sub(a); b.cross(c); for (let k = 0; k < 3; k++) { const q = K[I[i + k]]; (N.get(q) || N.set(q, new THREE.Vector3()).get(q)).add(b); } }
-  const O = new Float32Array(V.length); K.forEach((q, i) => { const v = N.get(q); a.copy(v && v.lengthSq() > 0 ? v : new THREE.Vector3(0, 1, 0)).normalize().toArray(O, i * 3); }); g.setAttribute('normal', new THREE.BufferAttribute(O, 3)); g.computeBoundingSphere(); return g;
+/** One block: { pts, nor, ix }, about `r` metres in radius. `sharp`: how little of the edges is worn off */
+export function boulder(rnd, r, { detail = 3, sharp = 22, faces = 13, k = [1 + rnd() * .6, .6 + rnd() * .5, .8 + rnd() * .4] } = {}) {
+  const { pts, ix } = ball(detail), cuts = Array.from({ length: faces }, () => { const u = rnd() * 2 - 1, a = rnd() * 6.283, w = Math.sqrt(1 - u * u); return [w * cos(a), u, w * sin(a), .56 + .30 * rnd()]; }), t = rnd() * 6.28, c = cos(t), s = sin(t), P = [], N = [];
+  for (const d of pts) { let S = .95 ** sharp, n = d.map((v) => v * S); for (const q of cuts) { const e = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / q[3]; if (e < .3) continue; const w = e ** sharp; S += w; for (let i = 0; i < 3; i++) n[i] += w / e * q[i] / q[3]; } const R = r * S ** (-1 / sharp), x = d[0] * R * k[0], z = d[2] * R * k[2]; n = [n[0] / k[0], n[1] / k[1], n[2] / k[2]]; const l = hypot(...n); P.push([x * c - z * s, d[1] * R * k[1], x * s + z * c]); N.push([(n[0] * c - n[2] * s) / l, n[1] / l, (n[0] * s + n[2] * c) / l]); }
+  return { pts: P, nor: N, ix };
+}
+/** The heap in the basin. c: its middle on the water. Gives the geometry for the vault's rock shader (aQ, aV with kind 5) and a map of its heights for the water (10 m square, metres above the water's highest level, in red; in green and blue how near stone comes to the low and to the high water there; alpha: the red one, softened) */
+export function heap(c) {
+  let seed = 4711; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, P = [], N = [], I = [], n = 200, span = 10.4, H = new Float32Array(n * n).fill(-.62), L0 = new Float32Array(n * n).fill(9), L1 = new Float32Array(n * n).fill(9);
+  const add = (a, r, y, size, detail, k) => { const b = boulder(rnd, size, { detail, k, sharp: size > .35 ? 80 : 46, faces: size > .35 ? 12 : 9 }), o = P.length / 3, x = cos(a) * r, z = sin(a) * r; b.pts.forEach((p, i) => { P.push(p[0] + x, p[1] + y, p[2] + z); N.push(...b.nor[i]); }); for (const i of b.ix) I.push(o + i); };
+  // big ones below and against the plinth, then what rolled off them, then the small stuff in the gaps; it lies unevenly, higher on one side
+  const ring = (m, r, dr, y, dy, size, ds, detail) => { for (let i = 0; i < m; i++) { const a = (i + .8 * rnd()) / m * 6.283, side = .5 + .5 * cos(a - 2.3); add(a, r + dr * (rnd() - .5) - .25 * (1 - side), y + dy * (rnd() - .5) + .30 * side * (r < 3.4 ? 1 : .2), size + ds * rnd(), detail); } };
+  ring(13, 2.42, .4, .38, .5, .54, .26, 5); ring(17, 3.00, .6, .12, .4, .42, .28, 5); ring(22, 3.60, .7, -.16, .3, .28, .26, 4); ring(28, 4.10, .9, -.38, .2, .17, .20, 2); ring(14, 2.15, .4, .78, .4, .22, .24, 2); ring(40, 3.3, 1.9, .16, .6, .11, .13, 1); ring(56, 4.35, 1.5, -.52, .10, .06, .11, 1);
+  for (const a of [-.75, .75, 2.4, 3.9]) add(Math.PI / 2 - a, 3.7, .03, .44, 4, [1.1, .74, 1.05]);   // the four spotlights stand on a block each
+  { const o = P.length / 3, m = 48; for (const [r, y] of [[4.9, -.63], [4.0, -.50], [3.0, -.12], [1.8, .28]]) for (let i = 0; i < m; i++) { const a = i / m * 6.283185; P.push(cos(a) * r, y, sin(a) * r); N.push(cos(a) * .4, .917, sin(a) * .4); } for (let k = 0; k < 3; k++) for (let i = 0; i < m; i++) { const a = o + k * m + i, b = o + k * m + (i + 1) % m; I.push(a, a + m, b, b, a + m, b + m); } }   // gravel under it all, dark between the blocks
+  const at = (x, z) => clamp(floor((z / span + .5) * n), 0, n - 1) * n + clamp(floor((x / span + .5) * n), 0, n - 1);
+  for (let i = 0; i < I.length; i += 3) { const v = [0, 1, 2].map((k) => { const j = I[i + k] * 3; return [P[j], P[j + 1], P[j + 2]]; }); for (let a = 0; a <= 5; a++) for (let b = 0; a + b <= 5; b++) { const w = [a / 5, b / 5, 1 - (a + b) / 5], q = [0, 1, 2].map((d) => v[0][d] * w[0] + v[1][d] * w[1] + v[2][d] * w[2]), j = at(q[0], q[2]); H[j] = max(H[j], q[1]); L0[j] = min(L0[j], Math.abs(q[1] + .30)); L1[j] = min(L1[j], Math.abs(q[1])); } }
+  const blur = (src, r) => { let A = src; for (const step of [1, n]) { const B = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let s = 0, m = 0; for (let d = -r; d <= r; d++) { const p = (step === 1 ? x : y) + d; if (p < 0 || p >= n) continue; s += A[y * n + x + d * step]; m++; } B[y * n + x] = s / m; } A = B; } return A; }, wide = blur(H, 7);
+  const Q = [], V = []; for (let i = 0; i < P.length; i += 3) { const [x, y, z] = [P[i], P[i + 1], P[i + 2]]; V.push(5, 99, clamp(.74 + .85 * (y - wide[at(x, z)]) + .12 * N[i + 1], .16, 1.05)); Q.push(x, z, 40, 36); P[i] += c.x; P[i + 1] += c.y; P[i + 2] += c.z; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('aQ', new THREE.Float32BufferAttribute(Q, 4)); g.setAttribute('aV', new THREE.Float32BufferAttribute(V, 3)); g.setIndex(I); g.computeBoundingSphere();
+  const soft = blur(H, 1), D = new Uint16Array(n * n * 4); H.forEach((h, i) => { [clamp(h, -2, 3), min(L0[i], 1), min(L1[i], 1), clamp(soft[i], -2, 3)].forEach((v, k) => { D[i * 4 + k] = THREE.DataUtils.toHalfFloat(v); }); }); const bed = new THREE.DataTexture(D, n, n, THREE.RGBAFormat, THREE.HalfFloatType); bed.magFilter = bed.minFilter = THREE.LinearFilter; bed.needsUpdate = true; bed.userData.span = span; return { geometry: g, bed };
 }

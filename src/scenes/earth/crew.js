@@ -1,15 +1,10 @@
 // The people who put you into the ship: Ita and Per in the white room. Who has a suit on is spoken to as crew, who has not is spoken to about it.
 // Their talk, and what the others at the port say about the suit, is hung into the story from here.
 import { NODES } from '../../lib/story/nodes.js';
+import { dye, helmet } from '../../lib/people/dye.js';
 
-// the same people in other clothes: everything on a body that is not skin takes a new colour and keeps its folds, seams and wear
-export function dress(p, { cloth = null, hat = null, keep = 0.12 } = {}) {
-  for (const m of p.meshes) { const part = m.userData.part, col = part === 'helmet' ? hat : part === 'body' ? cloth : null; if (!col) continue;
-    const src = m.userData.baseMat, n = src.clone(); n.userData = { ...src.userData }; const patch = src.onBeforeCompile, key = src.customProgramCacheKey; if (src.defines) n.defines = { ...src.defines }; const rgb = col.map((v) => v.toFixed(3)).join(',');
-    n.onBeforeCompile = function (s, r) { patch.call(this, s, r); s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', `{ float dL = dot(diffuseColor.rgb, vec3(.3, .55, .15)), dK = (1. - pMetal) * ${part === 'body' ? '(1. - smoothstep(.02, .25, pSkin))' : '1.'}; diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(${rgb}) * clamp(.42 + 2.6 * dL, .3, 1.12), diffuseColor.rgb, ${keep.toFixed(2)}), dK); }\n#include <lights_physical_fragment>`); };
-    n.customProgramCacheKey = function () { return key.call(this) + 'dress' + part + rgb; }; m.material = m.userData.baseMat = n; }
-  return p;
-}
+// the same people in other clothes (lib/people/dye.js): cloth on coat and trousers, or legs for another pair; vest, feet, dirt when wanted
+export function dress(p, { cloth = null, legs = cloth, vest = null, feet = null, dirt = 0.55, hat = null } = {}) { if (cloth || legs || vest || feet) dye(p, { top: cloth, legs, vest, feet, dirt }); if (hat) helmet(p, hat); return p; }
 
 const turn = async (t, k, list) => { const n = t.flag(k) || 0; t.set(k, n + 1); await t.say(list[n % list.length]); };
 const ita = { who: 'Ita', async run(t) {
@@ -39,9 +34,9 @@ for (const [id, l] of Object.entries(SUIT)) { const n = NODES[id]; if (!n || n.s
 NODES.ita = ita; NODES.per = per;
 
 export async function createCrew(ctx, { scene, room, folk }) {
-  const { people, player, interact, story, audio } = ctx, F = 78, flag = (k) => { try { return story.flag(k); } catch { return undefined; } }, probe = room.probes[0], WHITE = [0.60, 0.61, 0.59];
+  const { people, player, interact, story, audio } = ctx, F = 78, flag = (k) => { try { return story.flag(k); } catch { return undefined; } }, probe = room.probes[0], WHITE = [0.50, 0.505, 0.49];
   const mk = async (id, o, look) => { try { const p = dress(await people.spawnPerson(ctx, id, { parent: scene, dust: 0, ...o }), look); p.setProbe(probe); return p; } catch (e) { console.warn('crew', id, e.message); return null; } };
-  const I = await mk('crew_02', { pos: [-6.05, F, -189.0], yaw: 0.35, anim: 'clipboard' }, { cloth: WHITE, hat: [0.70, 0.70, 0.68] }), Pr = await mk('crew_01', { pos: [-4.86, F, -191.25], yaw: 2.4, anim: 'idle' }, { cloth: WHITE, hat: [0.16, 0.27, 0.45] });
+  const I = await mk('crew_02', { pos: [-6.05, F, -189.0], yaw: 0.35, anim: 'clipboard' }, { cloth: WHITE, vest: [0.44, 0.45, 0.45], feet: [0.38, 0.38, 0.36], dirt: 0.12, hat: [0.70, 0.70, 0.68] }), Pr = await mk('crew_01', { pos: [-4.98, F, -191.16], yaw: 2.4, anim: 'idle' }, { cloth: WHITE, feet: [0.38, 0.38, 0.36], dirt: 0.12, hat: [0.16, 0.27, 0.45] });
   if (I) folk.ita = I; if (Pr) folk.per = Pr; let met = false, waved = false, was = false;
   return { ita: I, per: Pr,
     enter() { met = waved = was = false; for (const [k, p] of [['ita', I], ['per', Pr]]) if (p?.root) { p.root.visible = true; interact.add(p.root, { label: 'Talk', range: 2.4, through: true, onUse: () => story.talk(k, p) }); }

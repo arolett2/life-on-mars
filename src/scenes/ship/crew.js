@@ -6,6 +6,7 @@ import { Acting } from '../../lib/people_acting.js';
 import { F, frame, toggle } from './parts.js';
 import { createHarness } from './harness.js';
 import { createDays } from './crew_days.js';
+import { billow } from '../../lib/people/billow.js';
 import * as T from '../../lib/story/aboard.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, Q = () => new THREE.Quaternion(), XA = V(1, 0, 0), DEG = Math.PI / 180, G0 = 9.81;
 const AHEAD = V(0.52, 1.22, -3), mj = (x) => { x = clamp(x, 0, 1); return x * x * x * (x * (6 * x - 15) + 10); };
@@ -20,7 +21,7 @@ export function createCrew({ ctx, S, set, scene, ops, things }) {
   const GAUGE = V(-0.09, 0.155, 0.012).applyMatrix4(side); // the mask pressure: near enough to tap from where she sits
   const harness = createHarness({ C, scene, S });
   let K = null, p = null, act = null, busy = null, clock = 0, tk = 0, waits = [], seated = true, where = 'none', probe = null, spawnN = 0, beat = '', gazeT = 0, gaze = null, flight = null, env = 1, jobT = 0, off = V(), lastDone = 0, seatPos = SEAT.clone();
-  const air = { pos: SEAT.clone(), q: Q(), free: false, drift: 0.35 }, mats = new Set();
+  let cloth = null; const air = { pos: SEAT.clone(), q: Q(), free: false, drift: 0.35 }, mats = new Set();
 
   // ------------------------------------------------------------- her own small scripts, on the game clock. A new one ends the old one
   const STOP = Symbol('stop'), mute = (x) => { x.catch(() => {}); return x; };
@@ -125,7 +126,7 @@ export function createCrew({ ctx, S, set, scene, ops, things }) {
     // hand over hand
     const fw = V(tan.x, 0, tan.z).normalize(), lf = V(fw.z, 0, -fw.x); for (const sd of 'LR') { const sg = sd === 'L' ? 1 : -1, h = f.hold[sd]; if (h) { const a = h.p.clone().sub(pos).dot(fw); if (a < -0.05 || s > 0.985 || inFace(sd, h.p, e)) { f.hold[sd] = null; f['no' + sd] = clock + 1.0; drift(sd, 0.8); } continue; }
       if (s > 0.9 || (f['no' + sd] || 0) > clock) continue; let best = null, bd = 0.9; for (const o of HOLDS) { const r = o.p.clone().sub(pos), a = r.dot(fw), l = r.dot(lf) * sg; if (a < 0.30 || a > 1.0 || l < -0.12 || f.hold[sd === 'L' ? 'R' : 'L'] === o) continue; const d = o.p.distanceTo(shoulder(sd)); if (d < bd && d < 0.80 && !inFace(sd, o.p, e)) { bd = d; best = o; } }
-      if (best) { f.hold[sd] = best; f['no' + sd] = clock + 1.2; const o2 = best.a === 'y' ? { f: [best.p.x * 0.5 + fw.x * 0.4, 0, fw.z * 0.8], t: [0, 1, 0], kind: 'grip' } : best.a === 'r' ? { f: [Math.sign(best.p.x), 0.05, fw.z * 0.25], t: [0, 1, 0.0], kind: 'palm', curl: 'hook' } : { f: [0, 0.75, fw.z * 0.66], t: [-sg * lf.x || 1, 0, 0], kind: 'grip' }; act.reach(sd, { pos: best.p, ...o2 }, 0.6, { lift: 0 }); if (Math.random() < 0.8) wait(0.55).then(() => sfx('cloth', { vol: 0.14, pos: best.p }), () => {}); } }
+      if (best) { f.hold[sd] = best; f['no' + sd] = clock + 1.2; const o2 = best.a === 'y' ? { f: [best.p.x * 0.5 + fw.x * 0.4, 0, fw.z * 0.8], t: [0, 1, 0], kind: 'grip', r: 0.012 } : best.a === 'r' ? { f: [Math.sign(best.p.x), 0.05, fw.z * 0.25], t: [0, 1, 0.0], kind: 'palm', curl: 'hook' } : { f: [0, 0.75, fw.z * 0.66], t: [-sg * lf.x || 1, 0, 0], kind: 'grip' }; act.reach(sd, { pos: best.p, ...o2 }, 0.6, { lift: 0 }); if (Math.random() < 0.8) wait(0.55).then(() => sfx('cloth', { vol: 0.14, pos: best.p }), () => {}); } }
     if (f.t >= 1) { goal.copy(f.to.q); flight = null; }
   }
   // out of the seat: the buckle, the belts float off, a push on the armrests, and aft
@@ -141,7 +142,7 @@ export function createCrew({ ctx, S, set, scene, ops, things }) {
     async bind(k) {
       K = k; days = createDays({ ctx, S, set, scene, ops, K, crew });
       try { p = await ctx.people?.spawnPerson?.(ctx, 'marguerite', { pos: [0.62, 0, -0.62], yaw: 0, anim: 'sit', seat: 0.47, parent: scene, probe: probeOf('f') }); } catch (e) { console.warn('marguerite: ' + e.message); } if (!p?.root) { p = null; return; } probe = 'f';
-      for (const z of ['n', 'w', 'f']) { p.setProbe(probeOf(z)); p.meshes.forEach((m) => { mats.add(m.material); m.material.userData.env0 ??= m.material.envMapIntensity; }); } p.root.visible = false; act = new Acting(p); act.air = air; harness.bind(p, act, probeOf('f')); days.bind(p, act); if (want) { const w = want; want = null; crew.at(...w); }
+      for (const z of ['n', 'w', 'f']) { p.setProbe(probeOf(z)); p.meshes.forEach((m) => { mats.add(m.material); m.material.userData.env0 ??= m.material.envMapIntensity; }); } p.root.visible = false; act = new Acting(p); act.air = air; harness.bind(p, act, probeOf('f')); days.bind(p, act); cloth = billow(p); if (want) { const w = want; want = null; crew.at(...w); }
     },
     // a chapter begins: where she is, with the picture still dark
     at(place, day = 0) {
@@ -160,7 +161,7 @@ export function createCrew({ ctx, S, set, scene, ops, things }) {
       if (gazeT > 0) { gazeT -= dt; if (gazeT <= 0 && !flight) p.lookAt(seated ? ahead() : null); } if (quietAt && clock > quietAt) { quietAt = 0; if (!story.talking) p.talk(false); }
       if (seated && busy !== 'unstrap') { const b = beatNow(), B = BEATS[b]; if (b !== beat) { beat = b; jobT = 2.2; busy = null; act.bent = 0; B.in?.(); } else if (!hands(dt)) { if (!busy && B.jobs && !story.talking && (jobT -= dt) < 0) { jobT = B.gap[0] + Math.random() * (B.gap[1] - B.gap[0]); const j = pickJob(B.jobs); run(j, JOBS[j]); } }
         const n = Object.keys(ops.list.done).length + ops.list.step; if (b === 'prep' && ops.list.on && ops.list.mode !== 'auto' && n > lastDone && !story.talking) { look(V(-0.35, 0.80, -1.85), 1.6); } lastDone = n; if (b !== 'prep' && act.slide) act.slide = 0; } else if (!seated) { if (flight) fly(dt); days.update(dt, t); }
-      breathe(dt);
+      breathe(dt); if (p.root.visible) cloth?.(dt, seated ? 0 : 1);
       for (const w of sw) { w.a += (w.to - w.a) * (1 - Math.exp(-dt * 26)); w.g.quaternion.copy(w.q0).multiply(Q().setFromAxisAngle(XA, -w.a * DEG)); }
       crew.torso.copy(air.pos).add(V(0, seated ? 0.42 : 0.25, 0).applyQuaternion(air.q)); light(); harness.update(dt, clock);
     },

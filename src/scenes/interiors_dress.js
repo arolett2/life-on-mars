@@ -45,7 +45,11 @@ function drawAtlas() {
     spill(r) { for (let i = 0; i < 40; i++) { const a = r() * 6.28, d = r() ** 1.4 * S * 0.3; g.fillStyle = `rgba(16,8,4,${0.10 + r() * 0.12})`; g.beginPath(); g.ellipse(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d * 0.7, 8 + r() * 34, 8 + r() * 22, r() * 3, 0, 7); g.fill(); } },
     scuff(r) { for (let i = 0; i < 46; i++) { const x = S * (0.14 + r() * 0.6), y = S * (0.12 + r() * 0.75); g.strokeStyle = `rgba(12,9,7,${0.10 + r() * 0.35})`; g.lineWidth = 0.7 + r() * 4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 14, y + (r() - 0.5) * 12, x + 12 + r() * 46, y + (r() - 0.5) * 24); g.stroke(); } },
     wear(r) { for (let i = 0; i < 90; i++) { const x = r() * S, y = S * (0.5 + (r() + r() - 1) * 0.36); soft(Math.min(S * 0.8, Math.max(S * 0.2, x)), y, 16 + r() * 34, 0.10, '14,9,6'); } },
-    leak(r) { for (let i = 0; i < 34; i++) { const x = S * (0.1 + r() * 0.8), l = S * (0.2 + r() ** 1.5 * 0.78), w = 2 + r() ** 2 * 18, q = g.createLinearGradient(0, 0, 0, l), a = 0.08 + r() * 0.22; q.addColorStop(0, `rgba(30,20,13,${a})`); q.addColorStop(1, 'rgba(30,20,13,0)'); g.fillStyle = q; g.fillRect(x - w / 2, 0, w, l); g.fillStyle = q; g.fillRect(x - w / 4, 0, w / 2, l); } },
+    // three clusters side by side, none touching its neighbour: a decal takes one or two of them, either way round, so no two walls carry the same stain. Every run begins where the damp came
+    // through, at a height of its own and softly, wanders a little and thins out
+    leak(r) { for (let q = 0; q < 3; q++) for (let i = 0; i < 17; i++) { const k = r(), x0 = S * (q + 0.17 + 0.66 * (0.5 + (r() + r() - 1) * 0.5)) / 3, y0 = S * (0.02 + 0.30 * r() * r() + 0.10 * Math.abs(x0 / S * 3 - q - 0.5)), l = (S - y0) * (0.25 + 0.70 * k * k), w0 = 1.2 + r() ** 2 * 7, a = 0.05 + r() * 0.17, ph = r() * 6; let x = x0;
+      for (let y = 0; y < l; y += 2) { const t = y / l; x += (r() - 0.5) * 0.7 + Math.sin(y * 0.05 + ph) * 0.10; const w = w0 * (0.5 + 0.5 * Math.min(1, t * 6)) * (1 - 0.55 * t), f = Math.min(1, y / 16) * (1 - t) ** 0.8; g.fillStyle = `rgba(30,20,13,${a * f * 0.55})`; g.fillRect(x - w, y0 + y, 2 * w, 2); g.fillStyle = `rgba(30,20,13,${a * f})`; g.fillRect(x - w * 0.45, y0 + y, w * 0.9, 2); } }
+      for (let q = 0; q < 3; q++) for (let i = 0; i < 7; i++) soft(S * (q + 0.3 + r() * 0.4) / 3, S * (0.10 + r() * 0.14), 10 + r() * 16, 0.07, '30,20,13'); },
     oil(r) { for (let i = 0; i < 60; i++) { const a = r() * 6.28, d = r() * S * 0.27; g.fillStyle = `rgba(7,5,4,${0.12 + r() * 0.15})`; g.beginPath(); g.ellipse(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d * 0.8, 10 + r() * 34, 9 + r() * 26, r() * 3, 0, 7); g.fill(); } for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = S * (0.34 + r() * 0.13); g.fillStyle = 'rgba(7,5,4,.6)'; g.beginPath(); g.arc(S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, 1 + r() * 4, 0, 7); g.fill(); } },
     tyre(r) { for (let i = 0; i < 16; i++) for (const s of [-1, 1]) { g.save(); g.translate((i + 0.5 + (s > 0 ? 0.5 : 0)) * S / 16.5, S / 2 + s * S * 0.17); g.rotate(s * 0.45); g.fillStyle = `rgba(10,8,7,${0.25 + r() * 0.5})`; g.fillRect(-3.4, -S * 0.15, 6.8, S * 0.3); g.restore(); } g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.6})`; g.beginPath(); g.arc(r() * S, r() * S, 4 + r() * 22, 0, 7); g.fill(); } },
     drip(r) { for (let i = 0; i < 60; i++) { const x = S * (0.5 + (r() + r() - 1) * 0.44), y = S * (0.5 + (r() + r() - 1) * 0.44); g.fillStyle = `rgba(12,8,6,${0.3 + r() * 0.5})`; g.beginPath(); g.ellipse(x, y, 1 + r() ** 3 * 11, 1 + r() ** 3 * 9, 0, 0, 7); g.fill(); } },
@@ -73,12 +77,25 @@ export function decalMesh(list) {
   for (const [kind, p, w, h, turn = 0, a = 0.6, wall = null] of list) {
     const i = KINDS.indexOf(kind); if (i < 0) { console.warn('decal kind', kind); continue; } const t = THREE.MathUtils.degToRad(turn), c = Math.cos(t), s = Math.sin(t);
     if (wall === null) { X.set(c, 0, -s); Y.set(s, 0, c).negate(); N.set(0, 1, 0); } else { const y = THREE.MathUtils.degToRad(wall); X.set(Math.cos(y), 0, -Math.sin(y)); Y.set(0, 1, 0); N.set(Math.sin(y), 0, Math.cos(y)); const x0 = X.clone(), y0 = Y.clone(); X.copy(x0).multiplyScalar(c).addScaledVector(y0, s); Y.copy(y0).multiplyScalar(c).addScaledVector(x0, -s); }
-    const u0 = ((i % 4) + 0.01) / 4, v1 = 1 - (Math.floor(i / 4) + 0.01) / 4, u1 = u0 + 0.245, v0 = v1 - 0.245;
+    let u0 = ((i % 4) + 0.01) / 4, v1 = 1 - (Math.floor(i / 4) + 0.01) / 4, u1 = u0 + 0.245, v0 = v1 - 0.245;
+    { const h = (n) => { const q = Math.sin(p[0] * 12.9 + p[1] * 78.2 + p[2] * 37.7 + n * 19.1) * 43758.5; return q - Math.floor(q); };   // the same stamp the other way round, or a part of it
+      if (kind === 'leak') { const [m, n] = [[0, 1], [1, 2], [2, 3], [0, 2], [1, 3]][Math.floor(h(1) * 5)], o = u0; u0 = o + 0.245 * m / 3; u1 = o + 0.245 * n / 3; }
+      if (h(2) > .5 && !/^(edge|prints|tyre|ring|blob)$/.test(kind)) [u0, u1] = [u1, u0]; if (h(3) > .5 && /^(spill|scuff|wear|oil|drip|hand|dust|crumbs)$/.test(kind)) [v0, v1] = [v1, v0]; }
     for (const [q, r] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { P.push(p[0] + X.x * q * w / 2 + Y.x * r * h / 2 + N.x * 0.0015, p[1] + X.y * q * w / 2 + Y.y * r * h / 2 + N.y * 0.0015, p[2] + X.z * q * w / 2 + Y.z * r * h / 2 + N.z * 0.0015); U.push(q < 0 ? u0 : u1, r < 0 ? v0 : v1); C.push(1, 1, 1, a); }
     I.push(k, k + 1, k + 2, k, k + 2, k + 3); k += 4;
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4)); g.setIndex(I);
   const m = new THREE.Mesh(g, decalMaterial()); m.renderOrder = 1; m.name = 'decals'; return m;
+}
+
+// The books of the archive are one mesh round the whole hall. In parts (left, right, back; ground floor and gallery) only the shelves that can be seen are drawn: a third of them through the open door
+export function shelves(root, name = /art=int_spines/) {
+  const add = [], v = new THREE.Vector3(); root.updateMatrixWorld(true);
+  root.traverse((o) => { if (!o.isMesh || !name.test(o.material.name) || !o.geometry.index || o.geometry.index.count < 3e5) return; const g = o.geometry, A = g.attributes.position, ix = g.index, L = new Map();
+    for (let t = 0; t < ix.count; t += 3) { v.fromBufferAttribute(A, ix.getX(t)).applyMatrix4(o.matrixWorld); const k = (v.x < -6 ? 0 : v.x > 6 ? 1 : 2) + (v.y > 4 ? 3 : 0); if (!L.has(k)) L.set(k, []); L.get(k).push(ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)); }
+    let first = true; for (const l of L.values()) { const h = new THREE.BufferGeometry(), at = new Map(), I = l.map((i) => { let n = at.get(i); if (n === undefined) at.set(i, n = at.size); return n; }), from = [...at.keys()]; for (const k in g.attributes) { const a = g.attributes[k], d = new a.array.constructor(from.length * a.itemSize); from.forEach((i, n) => { for (let c = 0; c < a.itemSize; c++) d[n * a.itemSize + c] = a.isInterleavedBufferAttribute ? a.data.array[i * a.data.stride + a.offset + c] : a.array[i * a.itemSize + c]; }); h.setAttribute(k, new THREE.BufferAttribute(d, a.itemSize, a.normalized)); }
+      h.setIndex(I); h.computeBoundingBox(); h.computeBoundingSphere(); if (first) { o.geometry = h; first = false; } else { const q = new THREE.Mesh(h, o.material); q.name = o.name; q.castShadow = o.castShadow; q.receiveShadow = o.receiveShadow; q.position.copy(o.position); q.quaternion.copy(o.quaternion); q.scale.copy(o.scale); add.push([o.parent, q]); } } g.dispose(); });
+  add.forEach(([p, q]) => p.add(q));
 }
 
 // ---------------------------------------------------------------- openings: a room is drawn when the eye is in it, or can look in through its door or window
@@ -103,7 +120,7 @@ const rectOf = (p, eye, box) => { // the shadow the box throws from the eye onto
 const meets = (p, r) => !r || (r[1] > p.u[0] - .25 && r[0] < p.u[1] + .25 && r[3] > p.y[0] - .25 && r[2] < p.y[1] + .25);
 export function peep(id, eye, inside, box) { // id: the room the thing is in, or null for the open city
   const p = id && PORT[id], q = inside && PORT[inside]; if (id === inside) return true;
-  if (p && !p.deep && (eye[p.a] - p.at) * p.out > .3 && !meets(p, rectOf(p, eye, box))) return false;
+  if (p && (eye[p.a] - p.at) * p.out > (p.deep ? 3 : .3) && !meets(p, rectOf(p, eye, box))) return false;
   return !(q && !q.deep && (eye[q.a] - q.at) * q.out < -.3 && !meets(q, rectOf(q, eye, box)));
 }
 
